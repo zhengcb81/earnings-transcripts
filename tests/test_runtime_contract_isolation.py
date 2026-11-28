@@ -28,6 +28,8 @@ def _run_script(source: str, *args: str) -> subprocess.CompletedProcess:
         [sys.executable, "-B", "-c", script, *args],
         capture_output=True,
         text=True,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         cwd=str(ROOT),
         timeout=120,
         check=False,
@@ -42,7 +44,7 @@ def test_local_reader_loads_without_the_legacy_facade_or_translation_stack():
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] in {"common", "translator", "openai", "translatepy"}:
+                if name.split(".")[0] in {"common", "translator", "openai", "translatepy", "scraper", "transcript_api", "requests", "bs4"}:
                     raise ImportError("reader reached translation or legacy facade")
                 return None
 

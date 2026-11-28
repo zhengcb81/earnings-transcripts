@@ -13,8 +13,8 @@ from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
-from config import get_path, load_companies, load_config
-from parser import parse_transcript_header
+from config import load_config
+from reader_data import read_local_catalog
 from runtime_logging import DiagnosticArgumentParser, EntryDiagnostics
 from transcript_feedback import observed_entry, report_entry_failure
 
@@ -73,63 +73,12 @@ class ReaderHandler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(data, ensure_ascii=False).encode('utf-8'))
 
     def build_data(self):
-        cfg = load_config()
-        companies = load_companies(cfg)
-        transcripts_dir = get_path(cfg, "transcripts_dir")
-        transcripts = {}
-
-        for company in companies:
-            ticker = company["ticker"]
-            company_dir = transcripts_dir / ticker
-            if not company_dir.exists():
-                transcripts[ticker] = []
-                continue
-
-            files = sorted(company_dir.glob("*earnings_call*.txt"), reverse=True)
-            entries = []
-            for f in files:
-                content = f.read_text(encoding="utf-8")
-                # Parse header
-                meta = parse_transcript_header(content)
-
-                # Extract body (after the header separator)
-                fmt = cfg.get("format", {})
-                sep = fmt.get("separator_char", "=") * fmt.get("separator_width", 70)
-                parts = content.split(sep)
-                body = parts[-1].strip() if len(parts) > 1 else content
-
-                try:
-                    char_count = int(meta.get("Characters", len(body)))
-                except (ValueError, TypeError):
-                    char_count = len(body)
-
-                entry = {
-                    "quarter": meta.get("Quarter", f.stem),
-                    "company": meta.get("Company", ticker),
-                    "url": meta.get("URL", ""),
-                    "char_count": char_count,
-                    "content": body,
-                    "filename": f.name,
-                }
-
-                # Load bilingual version if available (JSON format)
-                bilingual_path = f.parent / f.name.replace("_earnings_call", "_bilingual").replace(".txt", ".json")
-                if not bilingual_path.exists():
-                    # Also try .txt for old format
-                    bilingual_path = f.parent / f.name.replace("_earnings_call", "_bilingual")
-                entry["bilingual_data"] = None
-                if bilingual_path.suffix == ".json" and bilingual_path.exists():
-                    try:
-                        entry["bilingual_data"] = json.loads(bilingual_path.read_text(encoding="utf-8"))
-                    except (ValueError, OSError) as error:
-                        self._report_request_failure("optional-bilingual", error, expected=True)
-
-                entries.append(entry)
-
-            transcripts[ticker] = entries
-
-        return {"companies": companies, "transcripts": transcripts}
-
+        return read_local_catalog(
+            load_config(),
+            report_optional_failure=lambda error: self._report_request_failure(
+                "optional-bilingual", error, expected=True,
+            ),
+        )
     def log_message(self, format, *args):
         pass  # Suppress HTTP logs
 

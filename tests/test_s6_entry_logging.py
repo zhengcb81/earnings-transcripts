@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -157,7 +158,8 @@ def test_native_reader_recovers_a_failed_request_without_spilling_query(isolated
     runtime, env, data = isolated
     transcript_dir = data / "transcripts" / "ETPX"
     transcript_dir.mkdir(parents=True)
-    (transcript_dir / "ETPX_Q1_2026_earnings_call.txt").write_text("Original business update", encoding="utf-8")
+    original_file = transcript_dir / "ETPX_Q1_2026_earnings_call.txt"
+    original_file.write_text("Original business update", encoding="utf-8")
     (transcript_dir / "ETPX_Q1_2026_bilingual.json").write_text(PRIVATE_ARGUMENT, encoding="utf-8")
     saved = queue.Queue()
     process = subprocess.Popen(
@@ -189,10 +191,17 @@ def test_native_reader_recovers_a_failed_request_without_spilling_query(isolated
             assert response.status == 500
             assert_private_absent(response.read().decode("utf-8", "replace"))
             cfg.write_bytes(original)
+            original_transcript = original_file.read_bytes()
+            original_file.write_bytes(b"\xff original invalid UTF-8")
+            client.request("GET", "/api/data")
+            response = client.getresponse()
+            assert response.status == 500
+            assert_private_absent(response.read().decode("utf-8", "replace"))
+            original_file.write_bytes(original_transcript)
             client.request("GET", "/api/data")
             response = client.getresponse()
             assert response.status == 200
-            response.read()
+            assert json.loads(response.read())["transcripts"]["ETPX"][0]["content"] == original_transcript.decode()
         finally:
             client.close()
     finally:
@@ -207,8 +216,94 @@ def test_native_reader_recovers_a_failed_request_without_spilling_query(isolated
     rows = list(errors(env))
     assert any(row["facts"].get("entry") == "reader" and row["facts"].get("route") == "/api/data"
                and row["facts"].get("exception_trace") for row in rows)
-    assert_private_absent(stderr, json.dumps(rows))
+    kinds = [
+        fact for row in rows if row["facts"].get("entry") == "reader"
+        and row["facts"].get("stage") == "read-transcripts"
+        for fact in row["facts"].get("exception_trace", []) if fact["type"] == "UnicodeDecodeError"
+    ]
+    original_cause, = kinds
+    state_root = Path(env["RESEARCH_FEEDBACK_STATE_ROOT"])
+    persisted = {path: path.read_bytes() for path in state_root.rglob("*") if path.is_file()}
+    cold = invoke(
+        runtime, env, "tools/feedback_owner.py", "runtime-history",
+        "--run-id", "run-et-p2", "--attempt-id", "attempt-et-p2",
+    )
+    assert cold.returncode == 0 and not cold.stderr
+    history = json.loads(cold.stdout)
+    assert history["status"] == "found"
+    assert any(row["facts"].get("entry") == "reader"
+               and row["facts"].get("stage") == "read-transcripts"
+               and original_cause in row["facts"].get("exception_trace", [])
+               for row in history["events"])
+    assert {path: path.read_bytes() for path in state_root.rglob("*") if path.is_file()} == persisted
+    assert_private_absent(stderr, json.dumps(rows), cold.stdout.decode("utf-8"))
 
+
+@pytest.mark.parametrize(("character", "width"), [("=", 70), ("~", 9)], ids=["default", "custom"])
+def test_native_reader_serves_the_whole_original_with_configured_metadata(isolated, character, width):
+    runtime, env, data = isolated
+    cfg = runtime / "config.yaml"
+    config = json.loads(cfg.read_text(encoding="utf-8"))
+    config["format"] = {"separator_char": character, "separator_width": width}
+    cfg.write_text(json.dumps(config), encoding="utf-8")
+
+    directory = data / "transcripts" / "ETPX"
+    directory.mkdir(parents=True)
+    divider = character * width
+    body = f"New products and distribution in Asia.\n{divider}\nMargin and demand update."
+    name = "ETPX_record_earnings_call.txt"
+    original = (
+        f"{divider}\nTicker: ETPX\nCompany: On-record Name\nQuarter: Q3 2026\n"
+        f"URL: https://example.invalid/transcript\nCharacters: {len(body)}\n{divider}\n{body}\n"
+    ).encode("utf-8")
+    (directory / name).write_bytes(original)
+    legacy_name = "ETPX_legacy_earnings_call.txt"
+    legacy = f"  Original unheaded text.\n{divider}\nSecond section remains.  \n"
+    (directory / legacy_name).write_bytes(legacy.encode("utf-8"))
+
+    saved = queue.Queue()
+    with subprocess.Popen(
+        [sys.executable, "-B", "-u", str(runtime / "reader.py"), "--port", "0", "--no-browser"],
+        cwd=runtime, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, creationflags=NO_WINDOW, text=True, encoding="utf-8",
+    ) as process:
+        assert process.stdout is not None
+        thread = Thread(target=lambda: saved.put(process.stdout.readline()), daemon=True)
+        thread.start()
+        try:
+            ready = saved.get(timeout=12)
+            match = re.search(r"localhost:(\d+)", ready)
+            assert match and int(match.group(1)) > 0, ready
+            with closing(HTTPConnection("127.0.0.1", int(match.group(1)), timeout=5)) as client:
+                client.request("GET", "/api/data")
+                response = client.getresponse()
+                assert response.status == 200
+                data_from_api = json.loads(response.read())
+                client.request("GET", "/")
+                response = client.getresponse()
+                assert response.status == 200
+                for line in response.read().decode("utf-8").splitlines():
+                    if line.startswith("const DATA = "):
+                        assert json.loads(line.removeprefix("const DATA = ").removesuffix(";")) == data_from_api
+                        break
+                else:
+                    pytest.fail("homepage did not embed the public reader data")
+        finally:
+            process.kill()
+            process.wait(timeout=8)
+            thread.join(timeout=3)
+
+    first, previous = data_from_api["transcripts"]["ETPX"]
+    assert first == {
+        "quarter": "Q3 2026", "company": "On-record Name", "url": "https://example.invalid/transcript",
+        "char_count": len(body), "content": body, "filename": name, "bilingual_data": None,
+    }
+    assert previous["filename"] == legacy_name and previous["content"] == legacy
+    assert (directory / name).read_bytes() == original
+    assert (directory / legacy_name).read_bytes() == legacy.encode("utf-8")
+    started, = list(errors(env))
+    assert started["event"] == "invocation_started"
+    assert started["facts"]["entry"] == "reader" and started["facts"]["stage"] == "server-bind"
 
 def test_native_concurrent_writers_rotate_without_losing_failures(isolated):
     runtime, env, _ = isolated
