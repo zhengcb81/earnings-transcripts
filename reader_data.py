@@ -8,8 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from config import get_path, load_companies
-from parser import parse_transcript_header
-from transcript_artifact import canonical_body
+from parser import parse_stored_original
 
 
 def _read_optional_bilingual(
@@ -29,9 +28,7 @@ def _read_original(
     path: Path, ticker: str, config: dict, report_optional_failure: Callable[[Exception], None],
 ) -> dict[str, Any]:
     original = path.read_text(encoding="utf-8")
-    metadata = parse_transcript_header(original, cfg=config)
-    # Legacy text without ET metadata is already the original body.
-    body = canonical_body(original, config) if metadata else original
+    metadata, body = parse_stored_original(original, cfg=config)
     try:
         char_count = int(metadata.get("Characters", len(body)))
     except (ValueError, TypeError):

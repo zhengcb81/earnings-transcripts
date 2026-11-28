@@ -258,7 +258,10 @@ def test_native_reader_serves_the_whole_original_with_configured_metadata(isolat
     ).encode("utf-8")
     (directory / name).write_bytes(original)
     legacy_name = "ETPX_legacy_earnings_call.txt"
-    legacy = f"  Original unheaded text.\n{divider}\nSecond section remains.  \n"
+    legacy = (
+        f"  Original unheaded text.\n{divider}\nSpeaker: Second section remains.\n"
+        f"{divider}\nThird section remains.  \n"
+    )
     (directory / legacy_name).write_bytes(legacy.encode("utf-8"))
 
     saved = queue.Queue()

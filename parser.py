@@ -1,5 +1,7 @@
 """段落解析、文件头解析、行分类。"""
 
+from __future__ import annotations
+
 import re
 from datetime import datetime
 
@@ -31,7 +33,7 @@ class LineClassifier:
 def split_paragraphs(text: str, min_length: int = 5) -> list[str]:
     """将文本按空行分割为段落列表。"""
     paragraphs = []
-    current = []
+    current: list[str] = []
     for line in text.split("\n"):
         stripped = line.strip()
         if not stripped:
@@ -45,32 +47,49 @@ def split_paragraphs(text: str, min_length: int = 5) -> list[str]:
     return [p for p in paragraphs if len(p.strip()) >= min_length]
 
 
-def parse_transcript_header(content: str, sep: str = None, cfg: dict = None) -> dict:
-    """从 transcript 文件内容解析头部元数据。"""
+def _transcript_parts(content: str, sep: str | None, cfg: dict | None) -> list[str]:
     if sep is None:
         fmt = (cfg or {}).get("format", {})
         sep = fmt.get("separator_char", "=") * fmt.get("separator_width", 70)
-    parts = content.split(sep)
-    if len(parts) < 3:
-        return {}
-    header = parts[1]
+    return content.split(sep, 2)
+
+
+def _parse_metadata(header: str) -> dict[str, str]:
     meta = {}
     for line in header.strip().split("\n"):
         if ":" in line:
-            k, v = line.split(":", 1)
-            meta[k.strip()] = v.strip()
+            key, value = line.split(":", 1)
+            meta[key.strip()] = value.strip()
     return meta
 
 
-def extract_body(content: str, sep: str = None, cfg: dict = None) -> str:
+def parse_transcript_header(content: str, sep: str | None = None, cfg: dict | None = None) -> dict:
+    """从 transcript 文件内容解析头部元数据。"""
+    parts = _transcript_parts(content, sep, cfg)
+    return _parse_metadata(parts[1]) if len(parts) == 3 else {}
+
+
+def extract_body(content: str, sep: str | None = None, cfg: dict | None = None) -> str:
     """从 transcript 文件内容提取正文（头部之后的部分）。"""
-    if sep is None:
-        fmt = (cfg or {}).get("format", {})
-        sep = fmt.get("separator_char", "=") * fmt.get("separator_width", 70)
-    parts = content.split(sep)
-    if len(parts) < 3:
-        return content
-    return sep.join(parts[2:])
+    parts = _transcript_parts(content, sep, cfg)
+    return parts[2] if len(parts) == 3 else content
+
+
+def parse_stored_original(content: str, *, cfg: dict) -> tuple[dict[str, str], str]:
+    """Separate an ET file's opening header block from the untouched original text."""
+    parts = _transcript_parts(content, None, cfg)
+    if len(parts) != 3:
+        return {}, content
+    before, header, body = parts
+    line_break = ("\r", "\n")
+    if (
+        before.strip("\ufeff \t\r\n")
+        or not header.startswith(line_break) or not header.endswith(line_break)
+        or (body and not body.startswith(line_break))
+    ):
+        return {}, content
+    metadata = _parse_metadata(header)
+    return (metadata, body.strip()) if metadata else ({}, content)
 
 
 def build_bilingual_data(header_meta: dict, paragraphs: list, translated: list, backend_name: str) -> dict:
