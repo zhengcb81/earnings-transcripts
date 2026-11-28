@@ -74,10 +74,11 @@ def isolated(tmp_path):
     return runtime, env, data
 
 
-def invoke(runtime, env, script, *arguments, body=b""):
+def invoke(runtime, env, script, *arguments, body=None):
+    stdin = {"stdin": subprocess.DEVNULL} if body is None else {"input": body}
     return subprocess.run(
         [sys.executable, "-B", str(runtime / script), *arguments],
-        input=body, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, **stdin,
         cwd=runtime, env=env, timeout=20, creationflags=NO_WINDOW, check=False,
     )
 
@@ -465,6 +466,50 @@ def test_native_audit_missing_config_retains_its_real_exception(isolated):
                and any(cause["type"] == "FileNotFoundError" and cause["frames"]
                        for cause in row["facts"].get("exception_trace", []))
                for row in errors(env))
+
+
+@pytest.mark.parametrize(
+    ("entry_args", "removed_config", "exit_code", "refusal_code", "cause_type", "function"),
+    [
+        ((), True, 1, "config_unavailable", "FileNotFoundError", "load_config"),
+        (("--periods", "2026Q5"), False, 2, "invalid_argument_value", "ValueError", "parse_periods"),
+    ],
+)
+def test_scraper_early_refusal_cold_reads_the_original_cause(
+    isolated, entry_args, removed_config, exit_code, refusal_code, cause_type, function,
+):
+    runtime, env, data = isolated
+    if removed_config:
+        (runtime / "config.yaml").unlink()
+    result = invoke(runtime, env, "scraper.py", "--dry-run", *entry_args)
+    assert result.returncode == exit_code and not result.stdout
+    assert not (data / "transcripts").exists()
+    observed, = [
+        row for row in errors(env)
+        if row["event"] == "invocation_refusal" and row["facts"].get("entry") == "scraper"
+    ]
+    assert observed["facts"]["refusal_code"] == refusal_code
+    assert observed["run_id"] == env["RESEARCH_FEEDBACK_RUN_ID"]
+    assert observed["attempt_id"] == env["RESEARCH_FEEDBACK_ATTEMPT_ID"]
+    cause, = observed["facts"].get("exception_trace", [])
+    assert cause["type"] == cause_type
+    assert any(frame["function"] == function for frame in cause["frames"])
+    cold = invoke(
+        runtime, env, "tools/feedback_owner.py", "runtime-history",
+        "--run-id", observed["run_id"], "--attempt-id", observed["attempt_id"],
+    )
+    assert cold.returncode == 0 and not cold.stderr
+    recovered, = [
+        row for row in json.loads(cold.stdout)["events"] if row["event"] == "invocation_refusal"
+    ]
+    assert (recovered["at"], recovered["run_id"], recovered["attempt_id"]) == (
+        observed["at"], observed["run_id"], observed["attempt_id"],
+    )
+    assert recovered["facts"]["refusal_code"] == refusal_code
+    assert recovered["facts"]["exception_trace"] == [cause]
+    public, = [json.loads(line) for line in Path(env["RESEARCH_FEEDBACK_OUT"]).read_bytes().splitlines()]
+    assert public["run_id"] == observed["run_id"] and public["attempt_id"] == observed["attempt_id"]
+    assert public["disposition"] == "expected" and public["details_ref"]
 
 
 def test_audit_keeps_native_names_but_redacts_f4_values_and_references(isolated):

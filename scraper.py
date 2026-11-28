@@ -1401,11 +1401,6 @@ def _validate_args(args: argparse.Namespace) -> str | None:
         return "--max-response-bytes 必须是正整数"
     if args.max_output_bytes < 1:
         return "--max-output-bytes 必须是正整数"
-    if args.periods:
-        try:
-            parse_periods(args.periods)
-        except ValueError as exc:
-            return f"invalid --periods token: {exc.args[0]}"
     return None
 
 
@@ -1858,7 +1853,6 @@ def main(
                 refusal_code="invalid_argument_value",
                 location="scraper.py#_validate_args",
                 runtime=runtime,
-                argument="--periods" if error.startswith("invalid --periods") else None,
             )
             print(redact_text(f"error: {error}"), file=sys.stderr)
             return EXIT_USAGE
@@ -1873,6 +1867,7 @@ def main(
                 location="scraper.py#parse_periods",
                 runtime=runtime,
                 argument="--periods",
+                error=exc,
             )
             print(redact_text(f"error: invalid --periods token: {exc.args[0]}"), file=sys.stderr)
             return EXIT_USAGE
@@ -1889,6 +1884,7 @@ def main(
                 refusal_code="config_unavailable",
                 location="scraper.py#main",
                 runtime=runtime,
+                error=exc,
             )
             print(redact_text(f"error: {exc}"), file=sys.stderr)
             return EXIT_FAILURE
