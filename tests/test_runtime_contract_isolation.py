@@ -76,6 +76,32 @@ def test_fmp_provider_loads_without_the_facade_or_html_stack():
     assert result.returncode == 0, result.stderr
 
 
+def test_feedback_checks_run_without_file_or_cli_owners():
+    result = _run_script(
+        """
+        import sys
+        sys.path.insert(0, __ROOT__)
+
+        class Blocker:
+            def find_spec(self, name, path=None, target=None):
+                if name.split(".")[0] in {
+                    "transcript_feedback", "transcript_feedback_store",
+                    "transcript_feedback_delivery", "runtime_logging",
+                    "requests", "sqlite3", "scraper",
+                }:
+                    raise ImportError("feedback evaluation reached I/O or CLI")
+                return None
+
+        sys.meta_path.insert(0, Blocker())
+        from transcript_feedback_checks import evaluate_outcome_naming, evaluate_content_reference
+        verdict = evaluate_outcome_naming({"status": "fetched", "error_code": "byte_limit"})
+        assert verdict["expected"] == "content_too_large" and verdict["disposition"] == "deviation"
+        assert evaluate_content_reference({"status": "not_found"})["disposition"] == "expected"
+        """
+    )
+    assert result.returncode == 0, result.stderr
+
+
 # ── ET-01: supervisor imports no provider implementation ────────────
 
 

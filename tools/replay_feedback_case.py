@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 import transcript_api  # noqa: E402
 import transcript_feedback  # noqa: E402
+import transcript_feedback_detail  # noqa: E402
 import transcript_tool  # noqa: E402
 import transcript_provider_transport  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
@@ -314,7 +315,7 @@ def replay(
     old_stdout, old_stderr = sys.stdout, sys.stderr
     old_stdin = sys.stdin
     old_datetime = transcript_provider_transport.datetime
-    old_feedback_datetime = transcript_feedback.datetime
+    old_feedback_datetime = transcript_feedback_detail.datetime
     old_key = os.environ.get("FMP_API_KEY")
     old_key_file = os.environ.get("FMP_API_KEY_FILE")
     out, err = io.StringIO(), io.StringIO()
@@ -329,7 +330,7 @@ def replay(
         else:
             os.environ["FMP_API_KEY"] = case.key
         transcript_provider_transport.datetime = _FixedDateTime
-        transcript_feedback.datetime = _FixedDateTime
+        transcript_feedback_detail.datetime = _FixedDateTime
         if case.mode == "supervised":
             temp_root = Path(tempfile.mkdtemp(prefix="et-replay-"))
             calls_file = temp_root / "calls.jsonl"
@@ -368,7 +369,7 @@ def replay(
     finally:
         sys.stdin, sys.stdout, sys.stderr = old_stdin, old_stdout, old_stderr
         transcript_provider_transport.datetime = old_datetime
-        transcript_feedback.datetime = old_feedback_datetime
+        transcript_feedback_detail.datetime = old_feedback_datetime
         if old_key is None:
             os.environ.pop("FMP_API_KEY", None)
         else:

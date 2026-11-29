@@ -22,6 +22,8 @@ sys.path.insert(0, str(ROOT))
 
 import transcript_api  # noqa: E402
 import transcript_feedback  # noqa: E402
+import transcript_feedback_delivery  # noqa: E402
+import transcript_feedback_io  # noqa: E402
 import transcript_fmp  # noqa: E402
 import transcript_provider_transport  # noqa: E402
 import transcript_tool  # noqa: E402
@@ -383,7 +385,7 @@ def test_the_owning_job_can_read_an_incomplete_diagnostic(monkeypatch, tmp_path)
     )
     transcript_feedback.set_active_recorder(recorder)
     monkeypatch.setattr(
-        transcript_feedback, "_ACTIVE_RECORDER", recorder, raising=False
+        transcript_feedback_delivery, "_ACTIVE_RECORDER", recorder, raising=False
     )
 
     def refuse(line: str) -> None:
@@ -702,9 +704,9 @@ def test_atomic_publish_propagates_keyboard_interrupt_and_reclaims_temp(tmp_path
 
     target = tmp_path / "observations.jsonl"
     target.write_bytes(b"earlier durable record\n")
-    monkeypatch.setattr(transcript_feedback.os, "replace", interrupt)
+    monkeypatch.setattr(transcript_feedback_io.os, "replace", interrupt)
     with pytest.raises(KeyboardInterrupt):
-        transcript_feedback._atomic_write(target, b"new observation\n")
+        transcript_feedback_io.write_atomic(target, b"new observation\n")
     assert target.read_bytes() == b"earlier durable record\n"
     assert list(tmp_path.iterdir()) == [target]
 

@@ -2080,7 +2080,7 @@ def test_batch_journal_never_propagates_a_recorder_failure():
         def __init__(self) -> None:
             self.notes: list[str] = []
 
-        def _note_failure(self, kind: str) -> None:
+        def note_failure(self, kind: str) -> None:
             self.notes.append(kind)
 
         def record(self, **kwargs: Any) -> bool:

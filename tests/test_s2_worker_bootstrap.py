@@ -43,7 +43,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import transcript_tool
-from tools.run_request_budget_e2e import FMP_URL, FakeResponse, LAUNCHER, fake_spec, padded_payload
+from tests.run_request_budget_e2e import FMP_URL, FakeResponse, LAUNCHER, fake_spec, padded_payload
 from transcript_provider_settings import ProviderSettings
 
 runtime = Path(sys.argv[1])
