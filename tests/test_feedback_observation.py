@@ -20,13 +20,13 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import transcript_api  # noqa: E402
-import transcript_feedback  # noqa: E402
-import transcript_feedback_delivery  # noqa: E402
-import transcript_feedback_io  # noqa: E402
-import transcript_fmp  # noqa: E402
-import transcript_provider_transport  # noqa: E402
-import transcript_tool  # noqa: E402
+from src.earnings_transcripts.providers import transcript_api  # noqa: E402
+from src.earnings_transcripts.observability import transcript_feedback  # noqa: E402
+from src.earnings_transcripts.observability import transcript_feedback_delivery  # noqa: E402
+from src.earnings_transcripts.observability import transcript_feedback_io  # noqa: E402
+from src.earnings_transcripts.providers import transcript_fmp  # noqa: E402
+from src.earnings_transcripts.providers import transcript_provider_transport  # noqa: E402
+from src.earnings_transcripts.cli import tool_cli as transcript_tool  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
     LAUNCHER,
     StallResponse,
@@ -43,6 +43,8 @@ from tests.test_transcript_api import (  # noqa: E402
     make_request,
     quote_html,
 )
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 # Fake provider credential for the in-process fake HTTP sessions below. It is
 # a placeholder, never a real key; the tests assert that this exact value
@@ -107,7 +109,7 @@ def run_cooperative(
     out, err = io.StringIO(), io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
-    rc = transcript_tool.main(
+    rc = run_tool_with_fixtures(
         argv or ["--request-stdin", "--include-source-payload"],
         _session_factory=lambda: session,
         _provider_settings=settings or transcript_api.ProviderSettings(),
@@ -132,10 +134,9 @@ def run_supervised(
     out, err = io.StringIO(), io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
-    rc = transcript_tool.main(
+    rc = run_tool_with_fixtures(
         argv,
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=spec,
+        _launch_worker=fixture_worker(LAUNCHER, spec),
         _retrieval_temp_root=temp_root,
         _feedback_recorder=recorder,
     )
@@ -143,7 +144,7 @@ def run_supervised(
 
 
 def forbid_translator(monkeypatch: pytest.MonkeyPatch) -> None:
-    import translator
+    from src.earnings_transcripts.providers import translator
 
     def explode(*args: Any, **kwargs: Any) -> None:
         pytest.fail("the transcript tool must never construct a translator")
@@ -412,7 +413,9 @@ def test_every_status_and_reason_the_product_can_emit_is_documented():
 
     statuses: set[str] = set()
     reasons: set[str] = set()
-    for path in sorted(ROOT.glob("transcript_*.py")):
+    package = ROOT / "src" / "earnings_transcripts"
+    paths = [*package.rglob("transcript_*.py"), package / "cli" / "tool_cli.py"]
+    for path in sorted(paths):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
@@ -790,7 +793,7 @@ def test_a_published_receipt_on_an_early_rejection_is_projected_as_known(
     out, err = io.StringIO(), io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
-    rc = transcript_tool.main(["--request-stdin", "--report-usage"], _feedback_recorder=recorder)
+    rc = run_tool_with_fixtures(["--request-stdin", "--report-usage"], _feedback_recorder=recorder)
 
     assert rc == 0
     usage = checks_by_id(tmp_path / "feedback.jsonl")["usage-accounting"]
@@ -957,10 +960,9 @@ def test_only_one_writer_reaches_the_sidecar(monkeypatch, tmp_path):
     out, err = io.StringIO(), io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
-    rc = transcript_tool.main(
+    rc = run_tool_with_fixtures(
         ["--request-stdin", "--include-source-payload"],
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=spec,
+        _launch_worker=fixture_worker(LAUNCHER, spec),
         _retrieval_temp_root=temp_root,
     )
 
@@ -1043,10 +1045,9 @@ def test_the_worker_is_started_without_the_feedback_location(monkeypatch, tmp_pa
     out, err = io.StringIO(), io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
-    rc = transcript_tool.main(
+    rc = run_tool_with_fixtures(
         ["--request-stdin", "--include-source-payload"],
-        _retrieval_launcher=WORKER_ENV_LAUNCHER,
-        _retrieval_spec=spec,
+        _launch_worker=fixture_worker(WORKER_ENV_LAUNCHER, spec),
         _retrieval_temp_root=temp_root,
     )
 
@@ -1066,7 +1067,7 @@ def test_the_controlled_replay_is_byte_for_byte_reproducible(tmp_path):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "et_replay_repro", ROOT / "tools" / "replay_feedback_case.py"
+        "et_replay_repro", ROOT / "tests" / "replay_feedback_case.py"
     )
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
@@ -1100,7 +1101,7 @@ def test_the_controlled_replay_never_opens_a_socket(monkeypatch, tmp_path):
     import socket
 
     spec = importlib.util.spec_from_file_location(
-        "et_replay_feedback_case", ROOT / "tools" / "replay_feedback_case.py"
+        "et_replay_feedback_case", ROOT / "tests" / "replay_feedback_case.py"
     )
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
@@ -1147,7 +1148,7 @@ def test_the_public_evidence_of_the_host_is_carried_through(monkeypatch, tmp_pat
     out, err = io.StringIO(), io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
-    transcript_tool.main(
+    run_tool_with_fixtures(
         ["--request-stdin", "--include-source-payload"],
         _session_factory=lambda: session,
         _feedback_recorder=recorder,

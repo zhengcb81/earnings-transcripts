@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from transcript_api import provider_operation_capability, fetch_transcript
-import transcript_tool
+from src.earnings_transcripts.providers.transcript_api import provider_operation_capability, fetch_transcript
 from tests.test_transcript_api import make_request, FMP_URL, fmp_payload, FakeResponse
 from tests.test_retrieval_runtime import LAUNCHER, fake_spec, get_urls
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 SENTINEL = "w07-synthetic-key-no-public-output"
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,8 +91,8 @@ def test_explicit_key_file_reaches_supervised_worker_with_no_serialized_secret(t
     out, err = io.StringIO(), io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
-    rc = transcript_tool.main(["--request-stdin", "--include-source-payload", "--report-usage"],
-        _retrieval_launcher=LAUNCHER, _retrieval_spec=spec, _retrieval_temp_root=runtime_root)
+    rc = run_tool_with_fixtures(["--request-stdin", "--include-source-payload", "--report-usage"],
+        _launch_worker=fixture_worker(LAUNCHER, spec), _retrieval_temp_root=runtime_root)
     assert rc == 0
     assert json.loads(out.getvalue())["status"] == "fetched"
     assert json.loads(err.getvalue())["usage"]["requests_used"] == 1
@@ -162,7 +163,7 @@ def test_real_supervised_cli_rejects_escaped_provider_key_preserves_usage(tmp_pa
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
     args = ["--request-stdin", "--report-usage"] + (["--include-source-payload"] if include else [])
-    assert transcript_tool.main(args, _retrieval_launcher=LAUNCHER, _retrieval_spec=spec,
+    assert run_tool_with_fixtures(args, _launch_worker=fixture_worker(LAUNCHER, spec),
                                 _retrieval_temp_root=runtime_root) == 0
     result, receipt = json.loads(out.getvalue()), json.loads(err.getvalue())
     assert result["status"] == "provider_error"

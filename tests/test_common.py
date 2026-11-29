@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from common import (
+from src.earnings_transcripts.storage.common import (
     load_config, get_path, load_companies, FileNaming, JsonCache,
     LineClassifier, split_paragraphs, text_hash, parse_transcript_header,
     extract_body, MiMoTranslator, MiniMaxTranslator, DeepSeekTranslator, GoogleTranslator,

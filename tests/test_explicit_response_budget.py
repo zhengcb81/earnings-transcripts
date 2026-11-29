@@ -11,15 +11,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest  # noqa: E402
-import retrieval_protocol  # noqa: E402
-import retrieval_runtime  # noqa: E402
-import transcript_tool  # noqa: E402
-import transcript_api as api  # noqa: E402
+from src.earnings_transcripts.contracts import retrieval_protocol  # noqa: E402
+from src.earnings_transcripts.runtime import retrieval_runtime  # noqa: E402
+from src.earnings_transcripts.providers import transcript_api as api  # noqa: E402
 from tests.test_retrieval_runtime import LAUNCHER, fake_spec  # noqa: E402
 from tests.test_transcript_api import (  # noqa: E402
     FMP_URL, Q2_URL, QUOTE_URL, FakeResponse, FakeSession,
     make_request, quote_html, transcript_html,
 )
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 FAKE_KEY = "explicit-budget-test-no-real-key"
 
@@ -111,8 +112,7 @@ def test_supervisor_result_bound_tracks_the_explicit_operation_budget(tmp_path, 
     outcome = retrieval_runtime.run_retrieval(
         "fetch", request, remaining_seconds=10, requests_left=1,
         response_bytes_left=100 * 1024 * 1024, fmp_api_key=FAKE_KEY,
-        launcher=LAUNCHER,
-        launcher_spec=fake_spec({FMP_URL: response}, calls_file=tmp_path / "calls.jsonl"),
+        launch_worker=fixture_worker(LAUNCHER, fake_spec({FMP_URL: response}, calls_file=tmp_path / "calls.jsonl")),
         temp_root=tmp_path / "workers",
     )
     assert outcome.result is not None and outcome.result["status"] == "fetched"
@@ -155,10 +155,9 @@ def test_public_cli_preserves_time_quota_in_real_supervisor(tmp_path, monkeypatc
     monkeypatch.setenv("FMP_API_KEY", FAKE_KEY)
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
     monkeypatch.setattr(sys, "stdout", output)
-    code = transcript_tool.main(
+    code = run_tool_with_fixtures(
         ["--request-stdin", "--include-source-payload"],
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=fake_spec({FMP_URL: response}),
+        _launch_worker=fixture_worker(LAUNCHER, fake_spec({FMP_URL: response})),
         _retrieval_temp_root=tmp_path / "workers",
     )
     assert code == 0

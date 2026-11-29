@@ -61,8 +61,8 @@ actionable**: record what is missing and stop. Do not guess a cause.
 Reproduce through the public entry, not through an internal helper:
 
 ```
-python tools/replay_feedback_case.py --list
-python tools/replay_feedback_case.py --case <named fixture> --out <sidecar>.jsonl
+python -m tests.replay_feedback_case --list
+python -m tests.replay_feedback_case --case <named fixture> --out <sidecar>.jsonl
 ```
 
 The replay never downloads: the HTTP transport is the in-process fake session

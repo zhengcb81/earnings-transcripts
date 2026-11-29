@@ -17,9 +17,11 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import transcript_tool  # noqa: E402
+from src.earnings_transcripts.cli import tool_cli as transcript_tool  # noqa: E402
 from tests.test_retrieval_runtime import LAUNCHER, StallResponse, fake_spec  # noqa: E402
 from tests.test_transcript_api import FMP_URL, FakeResponse  # noqa: E402
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 
 KEY = "offline-not-a-real-fmp-key"
@@ -89,10 +91,9 @@ def main(argv=None):
         patch.object(sys, "stdin", io.StringIO(original_stdin)),
         patch.dict(os.environ, {"FMP_API_KEY": KEY}),
     ):
-        return transcript_tool.main(
+        return run_tool_with_fixtures(
             args,
-            _retrieval_launcher=LAUNCHER,
-            _retrieval_spec=spec,
+            _launch_worker=fixture_worker(LAUNCHER, spec),
             _retrieval_temp_root=runtime,
         )
 

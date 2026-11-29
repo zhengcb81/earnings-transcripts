@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from transcript_api import _extract_body
+from src.earnings_transcripts.providers.transcript_api import _extract_body
 
 FIXTURES = Path(__file__).parent / "fixtures" / "du7_extraction"
 EXPECTED = json.loads((FIXTURES / "expected.json").read_text(encoding="utf-8"))["cases"]

@@ -34,13 +34,18 @@ jobs:
           python-version: "3.12"
       - name: Install ET test dependencies
         run: python -m pip install ".[test]"
+      - name: Smoke installed command away from the checkout
+        if: matrix.shard == 0
+        working-directory: ${{ runner.temp }}
+        run: et-tool --capabilities
       - name: Verify source on one runner
         if: matrix.shard == 0 && matrix.platform == 'linux'
         run: |
           python -m pip install ruff==0.15.18 mypy==1.19.0
           ruff check . --extend-exclude docs,.planning
           python -m compileall -q -l . tools tests
-          python -m mypy --python-version 3.10 --explicit-package-bases --follow-imports=silent retrieval_budget.py retrieval_protocol.py retrieval_process.py runtime_scope.py transcript_contracts.py
+          python -m compileall -q src
+          python -m mypy --python-version 3.10 --explicit-package-bases --follow-imports=silent src/earnings_transcripts/contracts/retrieval_budget.py src/earnings_transcripts/contracts/retrieval_protocol.py src/earnings_transcripts/runtime/retrieval_process.py src/earnings_transcripts/observability/runtime_scope.py src/earnings_transcripts/contracts/transcript_contracts.py
           python -m quality.source_checks
       - name: Record canonical offline test inventory
         env:

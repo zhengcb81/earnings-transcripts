@@ -20,17 +20,20 @@ from tests.test_transcript_api import FMP_URL, make_request
 
 PRODUCER = """
 import sys
+from functools import partial
 from pathlib import Path
 
-import transcript_tool
-from transcript_provider_settings import ProviderSettings
+from src.earnings_transcripts.runtime.retrieval_runtime import run_retrieval
+from src.earnings_transcripts.contracts.transcript_provider_settings import ProviderSettings
+from src.earnings_transcripts.cli.tool_cli import TranscriptTool, run_tool, supervised_retrieval
 
-raise SystemExit(transcript_tool.main(
-    ["--request-stdin", *sys.argv[2:]],
-    _provider_settings=ProviderSettings(motley_fool_enabled=True, fmp_enabled=False),
-    _retrieval_temp_root=Path(sys.argv[1]),
-    _feedback_evidence_ref="et-s2:dependency-case",
-))
+supervisor = partial(run_retrieval, temp_root=Path(sys.argv[1]))
+app = TranscriptTool(
+    provider_settings=ProviderSettings(motley_fool_enabled=True, fmp_enabled=False),
+    retrieve=partial(supervised_retrieval, supervisor=supervisor),
+    evidence_ref="et-s2:dependency-case",
+)
+raise SystemExit(run_tool(["--request-stdin", *sys.argv[2:]], app))
 """
 
 
@@ -42,9 +45,10 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-import transcript_tool
+from tests.application_fixtures import run_tool_with_fixtures
 from tests.run_request_budget_e2e import FMP_URL, FakeResponse, LAUNCHER, fake_spec, padded_payload
-from transcript_provider_settings import ProviderSettings
+from tests.worker_fixture import fixture_worker
+from src.earnings_transcripts.contracts.transcript_provider_settings import ProviderSettings
 
 runtime = Path(sys.argv[1])
 raw = padded_payload(1024, ticker="NVDA", quarter=2)
@@ -61,11 +65,10 @@ def deny_worker_cleanup(path):
 
 os.environ["FMP_API_KEY"] = "FAKE_ET_S2_FMP_KEY"
 with patch.object(shutil, "rmtree", deny_worker_cleanup):
-    raise SystemExit(transcript_tool.main(
+    raise SystemExit(run_tool_with_fixtures(
         ["--request-stdin", *sys.argv[2:]],
         _provider_settings=ProviderSettings(motley_fool_enabled=False, fmp_enabled=True),
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=spec,
+        _launch_worker=fixture_worker(LAUNCHER, spec),
         _retrieval_temp_root=runtime,
         _feedback_evidence_ref="et-s2:cleanup-case",
     ))
@@ -102,7 +105,8 @@ sys.addaudithook(refuse_network)
 
 class MissingDependency:
     def find_spec(self, name, path=None, target=None):
-        if name == os.environ["ET_S2_DEPENDENCY"] and Path(sys.argv[0]).name == "retrieval_worker.py":
+        worker = Path(sys.argv[0]).name in ("retrieval_worker.py", "worker.py")
+        if worker and name.rsplit(".", 1)[-1] == os.environ["ET_S2_DEPENDENCY"]:
             marker = Path(os.environ["ET_S2_BOOTSTRAP_MARKER"])
             with marker.open("ab") as stream:
                 stream.write(b"import-attempt\\n")
@@ -117,7 +121,7 @@ sys.meta_path.insert(0, MissingDependency())
 
 if (os.environ.get("ET_RUNTIME_HOLD") and Path(sys.argv[0]).name == "retrieval_worker.py"):
     import time
-    from lock import SingleInstanceLock
+    from src.earnings_transcripts.storage.lock import SingleInstanceLock
     import requests
 
     def fake_get(self, *args, **kwargs):
@@ -245,7 +249,7 @@ def test_worker_stops_after_parent_hard_stop_and_cold_read_keeps_possible_dispat
     import atexit
     import time
 
-    from lock import SingleInstanceLock
+    from src.earnings_transcripts.storage.lock import SingleInstanceLock
 
     env = isolated_env(tmp_path)
     env["FMP_API_KEY"] = "FAKE_ET_PARENT_CREDENTIAL"
@@ -342,7 +346,7 @@ def test_missing_provider_dependency_is_cold_readable_and_never_dispatched(tmp_p
     assert worker["worker_exceptions"] == ["ModuleNotFoundError", "LookupError"]
     trace = worker["worker_exception_trace"]
     assert trace[1]["relation"] == "cause"
-    assert any(frame["file"] == "retrieval_worker.py" and frame["line"] > 0
+    assert any(frame["file"] == "worker.py" and frame["line"] > 0
                for frame in trace[0]["frames"])
     row, = (item for item in first["observations"] if item["check_id"] == "usage-accounting")
     assert row["details_ref"] == finished["details_id"]

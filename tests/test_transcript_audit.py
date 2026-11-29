@@ -18,8 +18,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from transcript_audit import main as audit_main  # noqa: E402
-from transcript_artifact import (  # noqa: E402
+from src.earnings_transcripts.cli.audit_cli import main as audit_main  # noqa: E402
+from src.earnings_transcripts.storage.transcript_artifact import (  # noqa: E402
     KIND_AUDIT_LEGACY,
     RECEIPT_SCHEMA,
     receipt_path,
@@ -232,10 +232,11 @@ def test_audit_module_imports_no_network_translator_or_scraper():
         [
             sys.executable,
             "-c",
-            "import json, sys; import transcript_audit; "
+            "import json; import sys; from src.earnings_transcripts.cli import audit_cli; "
             "mods = ['requests', 'transcript_api', 'retrieval_runtime', "
-            "'translator', 'scraper']; "
-            "print(json.dumps({m: m in sys.modules for m in mods}))",
+            "'translator', 'scraper_cli']; "
+            "loaded = {n.rsplit('.', 1)[-1] for n in sys.modules}; "
+            "print(json.dumps({m: m in loaded for m in mods}))",
         ],
         cwd=str(ROOT),
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
@@ -252,7 +253,7 @@ def test_audit_module_imports_no_network_translator_or_scraper():
         "transcript_api": False,
         "retrieval_runtime": False,
         "translator": False,
-        "scraper": False,
+        "scraper_cli": False,
     }
 
 

@@ -15,11 +15,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import retrieval_runtime  # noqa: E402 - explicit repository bootstrap
-import transcript_api as api  # noqa: E402 - explicit repository bootstrap
-import transcript_fmp  # noqa: E402 - explicit repository bootstrap
-import transcript_tool  # noqa: E402 - explicit repository bootstrap
-from retrieval_budget import (  # noqa: E402 - explicit repository bootstrap
+from src.earnings_transcripts.runtime import retrieval_runtime  # noqa: E402 - explicit repository bootstrap
+from src.earnings_transcripts.providers import transcript_api as api  # noqa: E402 - explicit repository bootstrap
+from src.earnings_transcripts.providers import transcript_fmp  # noqa: E402 - explicit repository bootstrap
+from src.earnings_transcripts.contracts.retrieval_budget import (  # noqa: E402 - explicit repository bootstrap
     BatchBudget,
     BatchBudgetExceeded,
     UsageCounter,
@@ -39,6 +38,8 @@ from tests.test_transcript_api import (  # noqa: E402 - explicit repository boot
 )
 from tests.test_retrieval_runtime import LAUNCHER, StallResponse, fake_spec, get_urls  # noqa: E402 - explicit repository bootstrap
 from tests.test_retrieval_cli_e2e import run_tool  # noqa: E402 - explicit repository bootstrap
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 KEY = "offline-not-a-real-fmp-key"
 ENABLED = api.ProviderSettings(motley_fool_enabled=True)
@@ -286,7 +287,7 @@ def test_private_tool_session_path_cannot_bypass_response_quota(monkeypatch):
         patch.dict("os.environ", {"FMP_API_KEY": KEY}),
     ):
         assert (
-            transcript_tool.main(["--request-stdin"], _session_factory=lambda: session)
+            run_tool_with_fixtures(["--request-stdin"], _session_factory=lambda: session)
             == 0
         )
     assert json.loads(out.getvalue())["status"] == "content_too_large"
@@ -347,10 +348,9 @@ def test_worker_response_quota_is_effective_when_request_quota_is_none(tmp_path)
         requests_left=None,
         response_bytes_left=len(quote) - 1,
         provider_settings=ENABLED,
-        launcher=LAUNCHER,
-        launcher_spec=fake_spec(
+        launch_worker=fixture_worker(LAUNCHER, fake_spec(
             {QUOTE_URL: StallResponse(QUOTE_URL, quote, split_chunks=1)}
-        ),
+        )),
         temp_root=rt,
     )
     assert outcome.result["status"] == "content_too_large"
@@ -379,13 +379,12 @@ def test_request_only_worker_quota_retains_request_failure_not_byte_failure(tmp_
         requests_left=1,
         response_bytes_left=None,
         provider_settings=ENABLED,
-        launcher=LAUNCHER,
-        launcher_spec=fake_spec(
+        launch_worker=fixture_worker(LAUNCHER, fake_spec(
             {
                 first: FakeResponse(first, quote),
                 QUOTE_URL: FakeResponse(QUOTE_URL, quote),
             }
-        ),
+        )),
         temp_root=rt,
     )
     assert outcome.result["status"] == "provider_error"

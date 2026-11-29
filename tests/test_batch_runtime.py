@@ -21,13 +21,13 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import scraper  # noqa: E402
-from retrieval_budget import BatchBudget, BatchBudgetExceeded, BudgetSession  # noqa: E402
-import transcript_batch_execution  # noqa: E402
-import transcript_batch_originals  # noqa: E402
-import transcript_batch_retrieval  # noqa: E402
-import transcript_batch_translation  # noqa: E402
-from transcript_api import DEFAULT_PROVIDER_SETTINGS, ProviderSettings  # noqa: E402
+from src.earnings_transcripts.cli import scraper_cli as scraper  # noqa: E402
+from src.earnings_transcripts.contracts.retrieval_budget import BatchBudget, BatchBudgetExceeded, BudgetSession  # noqa: E402
+from src.earnings_transcripts.runtime import transcript_batch_execution  # noqa: E402
+from src.earnings_transcripts.runtime import transcript_batch_originals  # noqa: E402
+from src.earnings_transcripts.runtime import transcript_batch_retrieval  # noqa: E402
+from src.earnings_transcripts.runtime import transcript_batch_translation  # noqa: E402
+from src.earnings_transcripts.providers.transcript_api import DEFAULT_PROVIDER_SETTINGS, ProviderSettings  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
     LAUNCHER,
     StallResponse,
@@ -46,6 +46,8 @@ from tests.test_transcript_api import (  # noqa: E402
     quote_html,
     transcript_html,
 )
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_batch_with_fixtures  # noqa: E402
 
 ACME = {"ticker": "ACME", "name_en": "Acme", "name_cn": "亚克力", "exchange": "nyse"}
 ENABLED_FOOL = ProviderSettings(motley_fool_enabled=True)
@@ -76,10 +78,9 @@ def run_main(
         monkeypatch.delenv("FMP_API_KEY", raising=False)
     else:
         monkeypatch.setenv("FMP_API_KEY", key)
-    return scraper.main(
+    return run_batch_with_fixtures(
         argv,
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=fake_spec(responses or {}, calls_file=calls_file),
+        _launch_worker=fixture_worker(LAUNCHER, fake_spec(responses or {}, calls_file=calls_file)),
         _provider_settings=settings,
         _companies=companies if companies is not None else [ACME],
         _retrieval_temp_root=temp_root,
@@ -246,7 +247,7 @@ def test_usage_validation_exits_2(tmp_path, monkeypatch, capsys):
 def test_default_run_never_translates_or_constructs_translator(
     tmp_path, monkeypatch
 ):
-    import translator
+    from src.earnings_transcripts.providers import translator
 
     def explode(*args, **kwargs):
         pytest.fail("translator must not be constructed without --translate")
@@ -371,8 +372,7 @@ def test_expired_batch_budget_starts_no_worker(tmp_path):
     temp_root = tmp_path / "rt"
     temp_root.mkdir()
     ctx = transcript_batch_retrieval.RetrievalContext(
-        launcher=LAUNCHER,
-        launcher_spec=fake_spec({}, calls_file=calls_file),
+        launch_worker=fixture_worker(LAUNCHER, fake_spec({}, calls_file=calls_file)),
         temp_root=temp_root,
         api_key=None,
     )
@@ -391,8 +391,8 @@ def test_expired_batch_budget_starts_no_worker(tmp_path):
 
 
 def test_batch_supervisor_passes_only_the_unspent_original_deadline(monkeypatch):
-    import retrieval_budget
-    from retrieval_runtime import RetrievalOutcome
+    from src.earnings_transcripts.contracts import retrieval_budget
+    from src.earnings_transcripts.runtime.retrieval_runtime import RetrievalOutcome
     from types import SimpleNamespace
 
     clock = SimpleNamespace(now=100.0)
@@ -825,7 +825,7 @@ def test_new_fmp_original_writes_receipt_and_second_run_reuses_zero_http(
     """真实批次 CLI → 原子 TXT+收据 → 再次运行零 HTTP 且收据逐项吻合。"""
     import hashlib
 
-    from transcript_artifact import canonical_body, receipt_path
+    from src.earnings_transcripts.storage.transcript_artifact import canonical_body, receipt_path
 
     out = tmp_path / "out"
     rc = run_main(
@@ -1016,7 +1016,7 @@ def test_reuse_of_verified_legacy_file_never_constructs_translator(
     tmp_path, monkeypatch
 ):
     """默认（无 --translate）复用路径同样零翻译器构造。"""
-    import translator
+    from src.earnings_transcripts.providers import translator
 
     def explode(*args, **kwargs):
         pytest.fail("translator must not be constructed without --translate")

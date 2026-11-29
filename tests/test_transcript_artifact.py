@@ -15,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from transcript_artifact import (  # noqa: E402
+from src.earnings_transcripts.storage.transcript_artifact import (  # noqa: E402
     EXTRACTION_VERSION,
     KIND_AUDIT_LEGACY,
     KIND_DOWNLOAD,

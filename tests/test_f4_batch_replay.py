@@ -49,7 +49,7 @@ except ImportError:  # pragma: no cover - POSIX
     msvcrt = None
     import fcntl
 
-import transcript_feedback as feedback  # noqa: E402
+from src.earnings_transcripts.observability import transcript_feedback as feedback  # noqa: E402
 from tests.test_feedback_observation import FEEDBACK_FAKE_KEY  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
     StallResponse,
@@ -108,20 +108,20 @@ GUARD_SITECUSTOMIZE = (
 #: ``__main__`` block is ``raise SystemExit(main())``; the driver only hands the
 #: existing private seams to ``main``.
 DRIVER = (
-    "import json, sys\n"
-    "import scraper\n"
+    "import json; import sys\n"
+    "from tests.application_fixtures import run_batch_with_fixtures\n"
+    "from tests.worker_fixture import fixture_worker\n"
     "from tests.test_f4_batch_replay import BATCH_LAUNCHER\n"
-    "from transcript_api import ProviderSettings\n"
+    "from src.earnings_transcripts.providers.transcript_api import ProviderSettings\n"
     "settings = (\n"
     "    ProviderSettings(motley_fool_enabled=True)\n"
     "    if sys.argv[3] == 'fool'\n"
     "    else ProviderSettings()\n"
     ")\n"
-    "code = scraper.main(\n"
+    "code = run_batch_with_fixtures(\n"
     "    sys.argv[4:],\n"
     "    _provider_settings=settings,\n"
-    "    _retrieval_launcher=BATCH_LAUNCHER,\n"
-    "    _retrieval_spec=json.loads(sys.argv[1]),\n"
+    "    _launch_worker=fixture_worker(BATCH_LAUNCHER, json.loads(sys.argv[1])),\n"
     "    _retrieval_temp_root=sys.argv[2],\n"
     ")\n"
     "raise SystemExit(code)\n"

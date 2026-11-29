@@ -9,8 +9,8 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from common import load_config
-from make_interleaved import make_interleaved
+from src.earnings_transcripts.storage.common import load_config
+from src.earnings_transcripts.cli.interleave_cli import make_interleaved
 
 
 @pytest.fixture

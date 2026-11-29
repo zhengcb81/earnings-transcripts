@@ -9,8 +9,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import scraper
-from translator import TranslatorFactory  # noqa: E402
+from src.earnings_transcripts.cli import scraper_cli as scraper
+from src.earnings_transcripts.providers.translator import TranslatorFactory  # noqa: E402
 
 
 @pytest.mark.parametrize("flag", ["--no-translate", "--disable-translation"])

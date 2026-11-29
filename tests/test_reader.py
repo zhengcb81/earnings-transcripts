@@ -11,8 +11,8 @@ from http.server import HTTPServer
 from threading import Thread
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from reader import ReaderHandler
-from common import load_config
+from src.earnings_transcripts.cli.reader_cli import ReaderHandler
+from src.earnings_transcripts.storage.common import load_config
 
 
 @pytest.fixture

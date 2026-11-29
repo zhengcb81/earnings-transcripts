@@ -20,11 +20,11 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import retrieval_protocol  # noqa: E402
-import retrieval_worker  # noqa: E402
-import transcript_contracts  # noqa: E402
+from src.earnings_transcripts.contracts import retrieval_protocol  # noqa: E402
+from src.earnings_transcripts.runtime import worker as retrieval_worker  # noqa: E402
+from src.earnings_transcripts.contracts import transcript_contracts  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
-    LAUNCHER,
+    build_fake_session,
     FakeResponse,
     fake_spec,
     quote_html,
@@ -53,7 +53,6 @@ def write_request(
     tmp_path: Path,
     *,
     payload: dict[str, Any],
-    spec: dict[str, Any],
     response_bytes_left: int | None,
     requests_left: int | None = 4,
 ) -> Path:
@@ -68,15 +67,14 @@ def write_request(
             "requests_left": requests_left,
             "response_bytes_left": response_bytes_left,
         },
-        "launcher": {"factory": LAUNCHER, "spec": spec},
     }
     path = tmp_path / retrieval_protocol.REQUEST_FILENAME
     path.write_bytes(json.dumps(envelope, ensure_ascii=False).encode("utf-8"))
     return path
 
 
-def run_worker(request_path: Path) -> tuple[int, dict[str, Any] | None]:
-    code = retrieval_worker.main([str(request_path)])
+def run_worker(request_path: Path, spec: dict[str, Any]) -> tuple[int, dict[str, Any] | None]:
+    code = retrieval_worker.run_worker([str(request_path)], open_session=lambda workdir: build_fake_session(spec, {"workdir": str(workdir)}))
     result_path = request_path.parent / retrieval_protocol.RESULT_FILENAME
     if not result_path.exists():
         return code, None
@@ -100,11 +98,10 @@ def test_worker_result_has_no_fixed_legacy_representation_veto(tmp_path, monkeyp
     request_path = write_request(
         tmp_path,
         payload=list_payload(),
-        spec=spec,
         response_bytes_left=1_000_000,
     )
 
-    code, envelope = run_worker(request_path)
+    code, envelope = run_worker(request_path, spec)
 
     assert code == 0
     assert envelope is not None
@@ -218,11 +215,10 @@ def test_real_response_byte_overrun_is_measured_not_a_result_veto(tmp_path):
     request_path = write_request(
         tmp_path,
         payload=list_payload(),
-        spec=spec,
         response_bytes_left=1024,
     )
 
-    code, envelope = run_worker(request_path)
+    code, envelope = run_worker(request_path, spec)
 
     assert code == 0  # the worker still reports the operation's own outcome
     assert envelope is not None

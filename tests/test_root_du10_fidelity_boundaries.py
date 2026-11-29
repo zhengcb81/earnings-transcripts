@@ -1,7 +1,7 @@
 """Source-shaped boundaries missing from the DU10 author fixtures."""
 import pytest
 
-from transcript_extraction import EXTRACTION_VERSION, ExtractionError, extract
+from src.earnings_transcripts.providers.transcript_extraction import EXTRACTION_VERSION, ExtractionError, extract
 
 
 TEXT = "The company expanded its service business during the quarter. " * 5

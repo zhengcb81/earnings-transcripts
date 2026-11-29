@@ -23,7 +23,13 @@ sys.path.insert(0, str(ROOT))
 
 
 def _run_script(source: str, *args: str) -> subprocess.CompletedProcess:
-    script = textwrap.dedent(source).replace("__ROOT__", json.dumps(str(ROOT)))
+    aliases = {'translation_eval_cli': 'eval_translation', 'feedback_cli': 'feedback_control', 'interleave_cli': 'make_interleaved', 'reader_cli': 'reader', 'worker': 'retrieval_worker', 'scraper_cli': 'scraper', 'audit_cli': 'transcript_audit', 'tool_cli': 'transcript_tool', 'translate_cli': 'translate'}
+    selector = (
+        f"def owned_module_name(name):\n"
+        f"    leaf = name.rsplit('.', 1)[-1]\n"
+        f"    return {aliases!r}.get(leaf, leaf)\n"
+    )
+    script = selector + textwrap.dedent(source).replace("__ROOT__", json.dumps(str(ROOT)))
     return subprocess.run(
         [sys.executable, "-B", "-c", script, *args],
         capture_output=True,
@@ -44,12 +50,12 @@ def test_local_reader_loads_without_the_legacy_facade_or_translation_stack():
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] in {"common", "translator", "openai", "translatepy", "scraper", "transcript_api", "requests", "bs4"}:
+                if owned_module_name(name) in {"common", "translator", "openai", "translatepy", "scraper", "transcript_api", "requests", "bs4"}:
                     raise ImportError("reader reached translation or legacy facade")
                 return None
 
         sys.meta_path.insert(0, Blocker())
-        import reader
+        from src.earnings_transcripts.cli import reader_cli as reader
         assert reader.ReaderHandler.build_data
         """
     )
@@ -64,12 +70,12 @@ def test_fmp_provider_loads_without_the_facade_or_html_stack():
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] in {"transcript_api", "transcript_extraction", "bs4", "scraper"}:
+                if owned_module_name(name) in {"transcript_api", "transcript_extraction", "bs4", "scraper"}:
                     raise ImportError("FMP reached the HTML provider or entrypoint")
                 return None
 
         sys.meta_path.insert(0, Blocker())
-        from transcript_fmp import fetch_fmp_transcript
+        from src.earnings_transcripts.providers.transcript_fmp import fetch_fmp_transcript
         assert callable(fetch_fmp_transcript)
         """
     )
@@ -84,7 +90,7 @@ def test_feedback_checks_run_without_file_or_cli_owners():
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] in {
+                if owned_module_name(name) in {
                     "transcript_feedback", "transcript_feedback_store",
                     "transcript_feedback_delivery", "runtime_logging",
                     "requests", "sqlite3", "scraper",
@@ -93,7 +99,7 @@ def test_feedback_checks_run_without_file_or_cli_owners():
                 return None
 
         sys.meta_path.insert(0, Blocker())
-        from transcript_feedback_checks import evaluate_outcome_naming, evaluate_content_reference
+        from src.earnings_transcripts.observability.transcript_feedback_checks import evaluate_outcome_naming, evaluate_content_reference
         verdict = evaluate_outcome_naming({"status": "fetched", "error_code": "byte_limit"})
         assert verdict["expected"] == "content_too_large" and verdict["disposition"] == "deviation"
         assert evaluate_content_reference({"status": "not_found"})["disposition"] == "expected"
@@ -110,7 +116,7 @@ def test_exact_batch_periods_have_no_retrieval_or_entrypoint_dependency():
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] in {
+                if owned_module_name(name) in {
                     "scraper", "transcript_api", "transcript_feedback", "retrieval_runtime",
                     "transcript_extraction", "requests", "bs4",
                 }:
@@ -118,8 +124,61 @@ def test_exact_batch_periods_have_no_retrieval_or_entrypoint_dependency():
                 return None
 
         sys.meta_path.insert(0, Blocker())
-        from transcript_batch_policy import parse_periods
+        from src.earnings_transcripts.runtime.transcript_batch_policy import parse_periods
         assert parse_periods("2026Q1,2025Q4,2026Q1") == [(2026, 1), (2025, 4)]
+        """
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_worker_request_is_data_and_cannot_choose_an_implementation():
+    from src.earnings_transcripts.contracts.retrieval_protocol import build_request_envelope, encode_envelope, parse_request_envelope
+    from src.earnings_transcripts.contracts.transcript_provider_settings import DEFAULT_PROVIDER_SETTINGS
+
+    envelope = build_request_envelope(
+        "fetch", {}, include_source_payload=False,
+        provider_settings=DEFAULT_PROVIDER_SETTINGS, budget={"seconds_remaining": 10},
+    )
+    assert "launcher" not in envelope
+    assert parse_request_envelope(encode_envelope(envelope)) == envelope
+
+    # An old normal workspace used null; recovery still reads it.
+    envelope["launcher"] = None
+    assert parse_request_envelope(encode_envelope(envelope)) == envelope
+
+    envelope["launcher"] = {"factory": "et_unused_fixture:unused"}
+    assert parse_request_envelope(encode_envelope(envelope)) is None
+
+
+def test_public_cli_signatures_expose_only_command_arguments():
+    from inspect import signature
+
+    from src.earnings_transcripts.cli import scraper_cli as scraper
+    from src.earnings_transcripts.cli import tool_cli as transcript_tool
+
+    assert list(signature(scraper.main).parameters) == ["argv"]
+    assert list(signature(transcript_tool.main).parameters) == ["argv"]
+
+
+def test_legacy_top_level_modules_are_not_runtime_dependencies():
+    result = _run_script(
+        """
+        import sys
+        sys.path.insert(0, __ROOT__)
+
+        class Blocker:
+            def find_spec(self, name, path=None, target=None):
+                if name in {"config", "parser", "common", "scraper", "transcript_tool", "retrieval_runtime"}:
+                    raise ImportError("packaged CLI tried a flat checkout module")
+                return None
+
+        sys.meta_path.insert(0, Blocker())
+        from src.earnings_transcripts.cli.tool_cli import main
+        from src.earnings_transcripts.cli.reader_cli import ReaderHandler
+        from src.earnings_transcripts.runtime.retrieval_runtime import default_worker_launch
+        assert main.__module__ == "src.earnings_transcripts.cli.tool_cli"
+        assert ReaderHandler.__module__ == "src.earnings_transcripts.cli.reader_cli"
+        assert default_worker_launch.__module__ == "src.earnings_transcripts.runtime.retrieval_runtime"
         """
     )
     assert result.returncode == 0, result.stderr
@@ -132,25 +191,25 @@ def test_supervisor_imports_without_provider_http_or_parser(tmp_path):
     """Importing the supervisor must not load requests/bs4/extraction/API."""
     result = _run_script(
         """
-        import json, sys, tempfile, time
+        import json; import sys; import tempfile; import time
         sys.path.insert(0, __ROOT__)
 
         BLOCKED = ("transcript_api", "transcript_extraction", "requests", "bs4")
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] in BLOCKED:
+                if owned_module_name(name) in BLOCKED:
                     raise ImportError("provider module blocked: " + name)
                 return None
 
         sys.meta_path.insert(0, Blocker())
 
-        import retrieval_runtime
-        import retrieval_protocol
-        import transcript_contracts
-        import transcript_provider_settings
+        from src.earnings_transcripts.runtime import retrieval_runtime
+        from src.earnings_transcripts.contracts import retrieval_protocol
+        from src.earnings_transcripts.contracts import transcript_contracts
+        from src.earnings_transcripts.contracts import transcript_provider_settings
 
-        loaded = sorted(name for name in BLOCKED if name in sys.modules)
+        loaded = sorted(name for name in BLOCKED if name in {owned_module_name(actual) for actual in sys.modules})
 
         payload = {"request_id": "iso-1", "timeout_seconds": 5, "max_response_bytes": 4096}
         request = retrieval_protocol.build_request_envelope(
@@ -220,20 +279,20 @@ def test_worker_protocol_does_not_import_supervisor():
     """The worker must run its dispatch with ``retrieval_runtime`` blocked."""
     result = _run_script(
         """
-        import json, sys
+        import json; import sys
         sys.path.insert(0, __ROOT__)
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] == "retrieval_runtime":
+                if owned_module_name(name) == "retrieval_runtime":
                     raise ImportError("supervisor module blocked: " + name)
                 return None
 
         sys.meta_path.insert(0, Blocker())
 
-        import retrieval_worker
-        import retrieval_protocol
-        from transcript_provider_settings import ProviderSettings
+        from src.earnings_transcripts.runtime import worker as retrieval_worker
+        from src.earnings_transcripts.contracts import retrieval_protocol
+        from src.earnings_transcripts.contracts.transcript_provider_settings import ProviderSettings
 
         class Response:
             def __init__(self, url, payload):
@@ -277,11 +336,13 @@ def test_worker_protocol_does_not_import_supervisor():
             "payload": payload,
             "include_source_payload": False,
         }
+        from src.earnings_transcripts.providers import transcript_api
         result = retrieval_worker._dispatch(
-            envelope, lambda: Session(), ProviderSettings(motley_fool_enabled=True)
+            envelope, lambda: Session(), ProviderSettings(motley_fool_enabled=True),
+            provider_api=transcript_api,
         )
         print(json.dumps({
-            "supervisor_loaded": "retrieval_runtime" in sys.modules,
+            "supervisor_loaded": "retrieval_runtime" in {owned_module_name(name) for name in sys.modules},
             "protocol": retrieval_protocol.WORKER_PROTOCOL,
             "status": result["status"],
             "request_id": result["request_id"],
@@ -305,14 +366,14 @@ def test_capabilities_cli_is_provider_import_free():
     """``--capabilities`` must answer from pure settings with zero provider code."""
     result = _run_script(
         """
-        import json, runpy, sys
+        import json; import runpy; import sys
         sys.path.insert(0, __ROOT__)
 
         BLOCKED = ("transcript_api", "transcript_extraction", "requests", "bs4")
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] in BLOCKED:
+                if owned_module_name(name) in BLOCKED:
                     raise ImportError("provider module blocked: " + name)
                 return None
 
@@ -326,7 +387,7 @@ def test_capabilities_cli_is_provider_import_free():
         else:
             code = 0
         print(json.dumps({"exit": code,
-                          "blocked_loaded": [n for n in BLOCKED if n in sys.modules]}))
+                          "blocked_loaded": [n for n in BLOCKED if n in {owned_module_name(name) for name in sys.modules}]}))
         """
     )
     assert result.returncode == 0, result.stderr
@@ -346,7 +407,7 @@ def test_capabilities_cli_is_provider_import_free():
 
     # Full golden from the pure settings module: the provider-free CLI path must
     # produce exactly the same descriptor, not a similar subset.
-    from transcript_provider_settings import (
+    from src.earnings_transcripts.contracts.transcript_provider_settings import (
         DEFAULT_PROVIDER_SETTINGS,
         provider_operation_capability,
     )
@@ -368,7 +429,7 @@ def test_capabilities_cli_is_provider_import_free():
 
 def test_explicit_provider_settings_do_not_pollute_the_shared_default():
     """Settings are pure values: one caller's explicit settings stay local."""
-    from transcript_provider_settings import (
+    from src.earnings_transcripts.contracts.transcript_provider_settings import (
         DEFAULT_PROVIDER_SETTINGS,
         ProviderSettings,
         provider_operation_capability,
@@ -389,20 +450,20 @@ def test_fetch_preflight_is_provider_import_free():
     """A rejected fetch is decided in the parent without provider/HTTP code."""
     result = _run_script(
         """
-        import io, json, sys
+        import io; import json; import sys
         sys.path.insert(0, __ROOT__)
 
         BLOCKED = ("transcript_api", "transcript_extraction", "requests", "bs4")
 
         class Blocker:
             def find_spec(self, name, path=None, target=None):
-                if name.split(".")[0] in BLOCKED:
+                if owned_module_name(name) in BLOCKED:
                     raise ImportError("provider module blocked: " + name)
                 return None
 
         sys.meta_path.insert(0, Blocker())
 
-        import transcript_tool
+        from src.earnings_transcripts.cli import tool_cli as transcript_tool
 
         request = {
             "schema_version": "earnings-transcript-request/1",
@@ -424,7 +485,7 @@ def test_fetch_preflight_is_provider_import_free():
         sys.__stdout__.write(json.dumps({
             "rc": rc,
             "result": json.loads(out.getvalue()),
-            "blocked_loaded": [n for n in BLOCKED if n in sys.modules],
+            "blocked_loaded": [n for n in BLOCKED if n in {owned_module_name(name) for name in sys.modules}],
         }) + "\\n")
         """
     )
@@ -438,10 +499,10 @@ def test_fetch_preflight_is_provider_import_free():
 
 def test_old_public_contract_imports_preserve_values_and_settings_identity():
     """Existing consumers keep importing from ``transcript_api``; no second copy."""
-    import transcript_api as api
-    import transcript_contracts as contracts
-    import transcript_preflight
-    import transcript_provider_settings as settings
+    from src.earnings_transcripts.providers import transcript_api as api
+    from src.earnings_transcripts.contracts import transcript_contracts as contracts
+    from src.earnings_transcripts.contracts import transcript_preflight
+    from src.earnings_transcripts.contracts import transcript_provider_settings as settings
 
     for name in (
         "REQUEST_SCHEMA",
@@ -478,7 +539,7 @@ def test_old_public_contract_imports_preserve_values_and_settings_identity():
     # second definition: transcript_api only imports these names.
     import ast
 
-    source = (ROOT / "transcript_api.py").read_text(encoding="utf-8")
+    source = Path(api.__file__).read_text(encoding="utf-8")
     assigned = {
         target.id
         for node in ast.walk(ast.parse(source))
@@ -496,8 +557,8 @@ def test_old_public_contract_imports_preserve_values_and_settings_identity():
 
 
 def test_protocol_refactor_preserves_request_id_schema_usage_and_deadline(tmp_path):
-    import retrieval_protocol
-    import retrieval_runtime
+    from src.earnings_transcripts.contracts import retrieval_protocol
+    from src.earnings_transcripts.runtime import retrieval_runtime
 
     valid_result = {
         "schema_version": "earnings-transcript-discovery-result/1",
@@ -571,14 +632,14 @@ def test_protocol_refactor_preserves_request_id_schema_usage_and_deadline(tmp_pa
 
 
 def test_worker_and_provider_consume_the_published_budget_and_preflight():
-    import retrieval_budget
-    import retrieval_worker
-    import transcript_api
-    import transcript_preflight
+    from src.earnings_transcripts.contracts import retrieval_budget
+    from src.earnings_transcripts.runtime import worker as retrieval_worker
+    from src.earnings_transcripts.providers import transcript_api
+    from src.earnings_transcripts.contracts import transcript_preflight
     from decimal import Decimal
 
     assert retrieval_worker.BudgetSession is retrieval_budget.BudgetSession
-    import transcript_provider_transport
+    from src.earnings_transcripts.providers import transcript_provider_transport
     assert transcript_provider_transport.BudgetSession is retrieval_budget.BudgetSession
     assert retrieval_budget._BudgetSession is retrieval_budget.BudgetSession
 

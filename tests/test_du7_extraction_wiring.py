@@ -9,9 +9,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-import transcript_api
-import transcript_extraction
-from transcript_api import ProviderSettings, fetch_transcript, fetch_transcript_candidate
+from src.earnings_transcripts.providers import transcript_api
+from src.earnings_transcripts.providers import transcript_extraction
+from src.earnings_transcripts.providers.transcript_api import ProviderSettings, fetch_transcript, fetch_transcript_candidate
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_transcript_api import (
@@ -158,7 +158,7 @@ def test_legacy_and_new_versions_coexist_with_body_binding():
 
 def test_error_paths_do_not_write_partial_files(tmp_path):
     """Extraction failure is a pure result error: no file writes at all."""
-    from transcript_api import _ProviderFailure
+    from src.earnings_transcripts.providers.transcript_api import _ProviderFailure
     import pytest
 
     marker = tmp_path / "sentinel.txt"
@@ -192,7 +192,7 @@ def test_max_body_bytes_rejection_survives_extraction_change():
 
 def test_response_byte_quota_rejection_survives_extraction_change():
     """Card B4: the current max_response_bytes quota rejection contract stays."""
-    from retrieval_budget import UsageCounter, _BudgetSession
+    from src.earnings_transcripts.contracts.retrieval_budget import UsageCounter, _BudgetSession
 
     page = _page("business_sentence")
     inner = FakeSession({Q2_URL: FakeResponse(Q2_URL, page)})

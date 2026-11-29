@@ -54,9 +54,9 @@ def isolated(tmp_path):
     runtime.mkdir()
     for source in ROOT.glob("*.py"):
         shutil.copyfile(source, runtime / source.name)
-    for directory, name in (("templates", "index.html"), ("tools", "feedback_owner.py")):
-        (runtime / directory).mkdir()
-        shutil.copyfile(ROOT / directory / name, runtime / directory / name)
+    shutil.copytree(ROOT / "src", runtime / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    (runtime / "tools").mkdir()
+    shutil.copyfile(ROOT / "tools" / "feedback_owner.py", runtime / "tools" / "feedback_owner.py")
 
     data = tmp_path / "data"
     data.mkdir()
@@ -449,12 +449,12 @@ def test_real_translation_failure_keeps_original_and_retains_typed_error(isolate
 def test_real_worker_falls_back_to_detached_types_when_envelope_cannot_be_written(isolated, tmp_path):
     from io import BytesIO
 
-    from retrieval_diagnostics import WorkerStderr
-    from retrieval_protocol import WORKER_ERROR_FILENAME, build_request_envelope, encode_envelope
-    from transcript_provider_settings import DEFAULT_PROVIDER_SETTINGS
+    from src.earnings_transcripts.observability.retrieval_diagnostics import WorkerStderr
+    from src.earnings_transcripts.contracts.retrieval_protocol import WORKER_ERROR_FILENAME, build_request_envelope, encode_envelope
+    from src.earnings_transcripts.contracts.transcript_provider_settings import DEFAULT_PROVIDER_SETTINGS
 
     runtime, env, _ = isolated
-    (runtime / "rejected_fixture.py").write_text(
+    (runtime / "requests.py").write_text(
         "class CustomCredentialContext(Exception): pass\n"
         "class CustomProviderFailure(Exception): pass\n"
         "try:\n"
@@ -467,7 +467,6 @@ def test_real_worker_falls_back_to_detached_types_when_envelope_cannot_be_writte
         "fetch", {}, include_source_payload=False,
         provider_settings=DEFAULT_PROVIDER_SETTINGS,
         budget={"seconds_remaining": 10},
-        launcher="rejected_fixture:unused_factory",
     )
     request = tmp_path / "request.json"
     request.write_bytes(encode_envelope(envelope))
@@ -481,7 +480,7 @@ def test_real_worker_falls_back_to_detached_types_when_envelope_cannot_be_writte
     projection = {fact["type"]: fact for fact in captured.exception_trace}
     assert projection["CustomProviderFailure"]["relation"] == "raised"
     assert projection["CustomCredentialContext"]["relation"] == "context"
-    assert all(projection[name]["frames"][-1]["file"] == "rejected_fixture.py" for name in projection)
+    assert all(projection[name]["frames"][-1]["file"] == "requests.py" for name in projection)
 
 
 def test_rotation_preserves_a_record_while_an_external_reader_holds_the_file(isolated):
@@ -696,7 +695,7 @@ def test_early_invocation_hides_all_folded_auth_but_keeps_next_diagnostic(isolat
     assert b"next-diagnostic" in result.stderr
     assert all(value.encode() not in result.stderr for value in values)
     failure, = [row for row in errors(env) if row["event"] == "invocation_failure"]
-    expected = hashlib.sha256((runtime / "make_interleaved.py").read_bytes()).hexdigest()
+    expected = hashlib.sha256((runtime / "src/earnings_transcripts/cli/interleave_cli.py").read_bytes()).hexdigest()
     assert failure["facts"]["entry_source_sha256"] == expected
 
 
@@ -705,7 +704,7 @@ def test_early_owner_event_records_actual_source_without_opening_database(isolat
     result = invoke(runtime, env, "tools/feedback_owner.py", "--invalid-owner-option")
     assert result.returncode == 2 and not result.stdout
     failure, = [row for row in errors(env) if row["event"] == "invocation_failure"]
-    expected = hashlib.sha256((runtime / "tools" / "feedback_owner.py").read_bytes()).hexdigest()
+    expected = hashlib.sha256((runtime / "src/earnings_transcripts/cli/feedback_cli.py").read_bytes()).hexdigest()
     assert failure["facts"]["entry_source_sha256"] == expected
     assert not list(runtime.rglob("*.sqlite"))
 

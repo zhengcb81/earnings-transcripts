@@ -8,15 +8,15 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from common import load_config, parse_transcript_header, extract_body
-from scraper import find_english_file, plan_action
+from src.earnings_transcripts.storage.common import load_config, parse_transcript_header, extract_body
+from src.earnings_transcripts.cli.scraper_cli import find_english_file, plan_action
 
 
 @pytest.fixture
 def cfg(tmp_path, monkeypatch):
     """Render owned TXT samples; no test relies on a user's transcript lake."""
-    from common import FileNaming, get_path
-    from scraper import render_original
+    from src.earnings_transcripts.storage.common import FileNaming, get_path
+    from src.earnings_transcripts.cli.scraper_cli import render_original
 
     result = load_config()  # Read the non-secret configuration template only.
     protected = [get_path(result, key).resolve()
@@ -66,14 +66,14 @@ def cfg(tmp_path, monkeypatch):
 
 @pytest.fixture
 def fn(cfg):
-    from common import FileNaming
+    from src.earnings_transcripts.storage.common import FileNaming
     return FileNaming(cfg)
 
 
 class TestScraperHelpers:
     def test_parse_and_extract_roundtrip(self, cfg):
         """parse_transcript_header + extract_body 可以正确解析实际文件。"""
-        from common import FileNaming
+        from src.earnings_transcripts.storage.common import FileNaming
         fn = FileNaming(cfg)
         files = fn.find_english_files()
         assert files, "owned fixture must contain original TXT files"
@@ -89,7 +89,7 @@ class TestScraperHelpers:
 
     def test_file_naming_english_files(self, cfg):
         """FileNaming.find_english_files 返回 .txt 文件列表。"""
-        from common import FileNaming
+        from src.earnings_transcripts.storage.common import FileNaming
         fn = FileNaming(cfg)
         files = fn.find_english_files()
         for f in files:
@@ -98,7 +98,7 @@ class TestScraperHelpers:
 
     def test_file_naming_bilingual_conversion(self, cfg):
         """FileNaming.english_to_bilingual 正确转换路径。"""
-        from common import FileNaming
+        from src.earnings_transcripts.storage.common import FileNaming
         fn = FileNaming(cfg)
         english = Path("transcripts/MSFT/MSFT_Q3_2026_earnings_call.txt")
         bilingual = fn.english_to_bilingual(english)
@@ -108,8 +108,8 @@ class TestScraperHelpers:
 class TestIncrementalSkip:
     def test_find_english_file_matches_save_transcript(self, cfg):
         """find_english_file 的路径规则必须与 save_transcript 的落盘路径一致，否则跳过判断会失效。"""
-        from common import FileNaming
-        from scraper import find_english_file
+        from src.earnings_transcripts.storage.common import FileNaming
+        from src.earnings_transcripts.cli.scraper_cli import find_english_file
         fn = FileNaming(cfg)
 
         for out in (None, Path("transcripts")):
@@ -121,8 +121,8 @@ class TestIncrementalSkip:
 
     def test_completed_entry_reads_meta_from_file(self, cfg):
         """completed_entry 能从已有英文原文里读出 Characters / URL，供 summary 与缓存回填使用。"""
-        from common import FileNaming
-        from scraper import completed_entry
+        from src.earnings_transcripts.storage.common import FileNaming
+        from src.earnings_transcripts.cli.scraper_cli import completed_entry
         fn = FileNaming(cfg)
         files = fn.find_english_files()
         assert files, "owned fixture must contain original TXT files"
@@ -139,9 +139,9 @@ class TestIncrementalSkip:
 
     def test_completed_entry_tolerates_missing_file(self, cfg):
         """文件不存在时不应抛异常。"""
-        from scraper import completed_entry
+        from src.earnings_transcripts.cli.scraper_cli import completed_entry
         company = {"ticker": "NOPE", "name_en": "Nope", "name_cn": "无"}
-        from common import FileNaming
+        from src.earnings_transcripts.storage.common import FileNaming
         missing = FileNaming(cfg).english_path("NOPE", "Q1 2020")
         entry = completed_entry(cfg, missing, company, "Q1 2020")
         assert entry["char_count"] == 0
@@ -188,8 +188,8 @@ class TestPlanAction:
 class TestSaveSummary:
     def test_quarter_from_filename_roundtrip(self, cfg):
         """文件名与季度字符串能互相还原，否则按磁盘生成 summary 时会对不上。"""
-        from common import FileNaming
-        from scraper import find_english_file, quarter_from_filename
+        from src.earnings_transcripts.storage.common import FileNaming
+        from src.earnings_transcripts.cli.scraper_cli import find_english_file, quarter_from_filename
         fn = FileNaming(cfg)
         for ticker, quarter in [("MSFT", "Q3 2026"), ("SNOW", "Q1 2027"), ("NVO", "Q4 2023")]:
             path = find_english_file(fn, ticker, quarter, Path("transcripts"))
@@ -197,13 +197,13 @@ class TestSaveSummary:
 
     def test_summary_lists_all_local_files_not_just_this_run(self, cfg, tmp_path):
         """summary 按磁盘文件生成：只跑 1 个季度也不能把既有清单截断。"""
-        from common import FileNaming, load_companies
-        from scraper import save_summary, quarter_from_filename
+        from src.earnings_transcripts.storage.common import FileNaming, load_companies
+        from src.earnings_transcripts.cli.scraper_cli import save_summary, quarter_from_filename
         fn = FileNaming(cfg)
         companies = load_companies(cfg, filter_ticker="MSFT")
         files = fn.find_english_files("MSFT")
         assert len(files) == 2, "both independently rendered MSFT quarters must be included"
-        from common import get_path
+        from src.earnings_transcripts.storage.common import get_path
         owned_originals = get_path(cfg, "transcripts_dir")
         save_summary(cfg, fn, companies, owned_originals)
         text = (owned_originals / "summary.txt").read_text(encoding="utf-8")

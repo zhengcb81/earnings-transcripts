@@ -22,11 +22,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import scraper  # noqa: E402
-import transcript_batch_translation  # noqa: E402
-import transcript_tool  # noqa: E402
-import retrieval_runtime  # noqa: E402
-from transcript_api import ProviderSettings  # noqa: E402
+from src.earnings_transcripts.runtime import transcript_batch_translation  # noqa: E402
+from src.earnings_transcripts.runtime import retrieval_runtime  # noqa: E402
+from src.earnings_transcripts.providers.transcript_api import ProviderSettings  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
     LAUNCHER,
     STARTUP_MARGIN,
@@ -47,6 +45,8 @@ from tests.test_transcript_api import (  # noqa: E402
     quote_html,
     transcript_html,
 )
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_batch_with_fixtures, run_tool_with_fixtures  # noqa: E402
 
 ACME = {"ticker": "ACME", "name_en": "Acme", "name_cn": "亚克力", "exchange": "nyse"}
 ENABLED_FOOL = ProviderSettings(motley_fool_enabled=True)
@@ -71,18 +71,17 @@ def run_tool(
     stdout, stderr = io.StringIO(), io.StringIO()
     monkeypatch.setattr(sys, "stdout", stdout)
     monkeypatch.setattr(sys, "stderr", stderr)
-    rc = transcript_tool.main(
+    rc = run_tool_with_fixtures(
         argv,
         _provider_settings=settings or ProviderSettings(),
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=spec,
+        _launch_worker=fixture_worker(LAUNCHER, spec),
         _retrieval_temp_root=temp_root,
     )
     return rc, stdout.getvalue(), stderr.getvalue()
 
 
 def forbid_translator(monkeypatch: pytest.MonkeyPatch) -> None:
-    import translator
+    from src.earnings_transcripts.providers import translator
 
     def explode(*args: Any, **kwargs: Any) -> None:
         pytest.fail("translator must not be constructed by these runs")
@@ -310,7 +309,7 @@ def test_two_document_batch_second_gets_only_remaining_budget(
     )
     max_seconds = 7.0
     started = time.monotonic()
-    rc = scraper.main(
+    rc = run_batch_with_fixtures(
         [
             "--periods", "2026Q1,2026Q2",
             "--max-seconds", str(max_seconds),
@@ -318,8 +317,7 @@ def test_two_document_batch_second_gets_only_remaining_budget(
         ],
         _provider_settings=ENABLED_FOOL,
         _companies=[ACME],
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=spec,
+        _launch_worker=fixture_worker(LAUNCHER, spec),
         _retrieval_temp_root=temp_root,
     )
     elapsed = time.monotonic() - started

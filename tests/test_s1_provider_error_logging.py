@@ -14,9 +14,10 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import retrieval_runtime  # noqa: E402
-import transcript_api  # noqa: E402
-from transcript_provider_settings import ProviderSettings  # noqa: E402
+from src.earnings_transcripts.runtime import retrieval_runtime  # noqa: E402
+from src.earnings_transcripts.providers import transcript_api  # noqa: E402
+from src.earnings_transcripts.contracts.transcript_provider_settings import ProviderSettings  # noqa: E402
+from tests.worker_fixture import fixture_worker  # noqa: E402
 
 
 PRIVATE_WORDS = (
@@ -84,7 +85,7 @@ def assert_private_data_absent(surface):
     ("<frozen importlib._bootstrap>", "<frozen importlib._bootstrap>"),
 ])
 def test_trace_keeps_portable_filename_without_path_or_source(source, basename):
-    from retrieval_diagnostics import exception_trace, read_exception_trace
+    from src.earnings_transcripts.observability.retrieval_diagnostics import exception_trace, read_exception_trace
 
     with pytest.raises(RuntimeError) as captured:
         exec(compile("raise RuntimeError('FAKE_ARBITRARY_987')", source, "exec"), {})
@@ -142,8 +143,7 @@ def test_real_worker_keeps_structural_details_without_spooling_stderr(tmp_path, 
     with caplog.at_level(logging.ERROR, logger="retrieval_runtime"):
         outcome = retrieval_runtime.run_retrieval(
             "list", _list_request(), remaining_seconds=15, requests_left=2,
-            response_bytes_left=128_000, provider_settings=SETTINGS, launcher=launcher,
-            launcher_spec={"proof": str(proof), "hard_exit": hard_exit}, temp_root=tmp_path,
+            response_bytes_left=128_000, provider_settings=SETTINGS, launch_worker=fixture_worker(launcher, {"proof": str(proof), "hard_exit": hard_exit}), temp_root=tmp_path,
         )
     assert json.loads(proof.read_text(encoding="utf-8")) == {"raw_stderr_file": False}
     if hard_exit:

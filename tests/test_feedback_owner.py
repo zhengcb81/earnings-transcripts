@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-import transcript_feedback as feedback
-from tools.feedback_owner import OwnerRuntime
+from src.earnings_transcripts.observability import transcript_feedback as feedback
+from src.earnings_transcripts.cli.feedback_cli import OwnerRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "docs" / "plans" / "feedback-loop-2026-11-17" / "samples"
@@ -123,7 +123,7 @@ def lose_reply(host, sidecar, request):
             sys.executable,
             "-B",
             "-c",
-            "import os, subprocess, sys; "
+            "import os; import subprocess; import sys; "
             "reply = subprocess.run(sys.argv[1:], input=sys.stdin.buffer.read(), capture_output=True); "
             "if_bad = 91 if reply.returncode != 0 or not reply.stdout else 79; "
             "os._exit(if_bad)",

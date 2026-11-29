@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import transcript_extraction as extraction
+from src.earnings_transcripts.providers import transcript_extraction as extraction
 
 FILLER = ("Operator: Welcome to the quarterly earnings call. Management will discuss "
           "business operations, customer demand, overseas capacity expansion and "

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from transcript_api import _extract_body
+from src.earnings_transcripts.providers.transcript_api import _extract_body
 
 FIXTURES = Path(__file__).parent / "fixtures" / "du7_extraction"
 
@@ -74,7 +74,7 @@ def test_structural_labels_entities_numbers_and_section_order():
 
 
 def test_missing_main_is_provider_failure():
-    from transcript_api import _ProviderFailure
+    from src.earnings_transcripts.providers.transcript_api import _ProviderFailure
     import pytest
 
     with pytest.raises(_ProviderFailure):
@@ -89,7 +89,7 @@ def test_multi_main_keeps_current_first_main_behavior():
 
 
 def test_empty_main_body_fails_like_today():
-    from transcript_api import _ProviderFailure
+    from src.earnings_transcripts.providers.transcript_api import _ProviderFailure
     import pytest
 
     with pytest.raises(_ProviderFailure):

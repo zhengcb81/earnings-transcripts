@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from lock import SingleInstanceLock
+from src.earnings_transcripts.storage.lock import SingleInstanceLock
 
 
 class TestSingleInstanceLock:

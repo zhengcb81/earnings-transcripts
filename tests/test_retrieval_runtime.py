@@ -22,15 +22,16 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import retrieval_protocol  # noqa: E402
-import retrieval_runtime  # noqa: E402
-from transcript_api import ProviderSettings  # noqa: E402
+from src.earnings_transcripts.contracts import retrieval_protocol  # noqa: E402
+from src.earnings_transcripts.runtime import retrieval_runtime  # noqa: E402
+from src.earnings_transcripts.providers.transcript_api import ProviderSettings  # noqa: E402
 from tests.test_transcript_api import (  # noqa: E402
     Q2_URL,
     QUOTE_URL,
     FakeResponse,
     quote_html,
 )
+from tests.worker_fixture import fixture_worker  # noqa: E402
 
 LAUNCHER = "tests.test_retrieval_runtime:build_fake_session"
 ENABLED_FOOL = ProviderSettings(motley_fool_enabled=True)
@@ -43,7 +44,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
-from lock import SingleInstanceLock
+from src.earnings_transcripts.storage.lock import SingleInstanceLock
 
 root = Path(sys.argv[2])
 lock = SingleInstanceLock(root / "descendant.lock")
@@ -206,8 +207,8 @@ class _SpecSession:
         self._append({
             "op": "envelope",
             "budget": envelope.get("budget"),
-            "translator_loaded": "translator" in _sys.modules,
-            "scraper_loaded": "scraper" in _sys.modules,
+            "translator_loaded": "src.earnings_transcripts.providers.translator" in _sys.modules,
+            "scraper_loaded": "src.earnings_transcripts.cli.scraper_cli" in _sys.modules,
         })
 
     def get(self, url: str, **kwargs: Any) -> "_SpecResponse":
@@ -361,8 +362,7 @@ def test_blocked_get_is_reaped_within_deadline_and_cleanup_grace(tmp_path):
         requests_left=4,
         response_bytes_left=8 * 1024 * 1024,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=spec,
+        launch_worker=fixture_worker(LAUNCHER, spec),
         temp_root=temp_root,
     )
     elapsed = time.monotonic() - started
@@ -378,7 +378,7 @@ def test_blocked_get_is_reaped_within_deadline_and_cleanup_grace(tmp_path):
 
 
 def test_deadline_reaps_real_descendant_and_keeps_headless_worker(tmp_path, monkeypatch):
-    from lock import SingleInstanceLock
+    from src.earnings_transcripts.storage.lock import SingleInstanceLock
 
     monkeypatch.setenv("RESEARCH_FEEDBACK_STATE_ROOT", str(tmp_path / "state"))
     spec = fake_spec({QUOTE_URL: StallResponse(QUOTE_URL, stall_in_get=True)})
@@ -388,7 +388,7 @@ def test_deadline_reaps_real_descendant_and_keeps_headless_worker(tmp_path, monk
         outcome = retrieval_runtime.run_retrieval(
             "list", list_params(), remaining_seconds=6.0,
             requests_left=4, response_bytes_left=8 * 1024 * 1024,
-            provider_settings=ENABLED_FOOL, launcher=LAUNCHER, launcher_spec=spec,
+            provider_settings=ENABLED_FOOL, launch_worker=fixture_worker(LAUNCHER, spec),
             temp_root=tmp_path / "work",
         )
         assert (tmp_path / "descendant-started").exists()
@@ -419,8 +419,7 @@ def test_successful_retrieval_returns_result_usage_and_cleans_temp(tmp_path):
         requests_left=4,
         response_bytes_left=8 * 1024 * 1024,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=spec,
+        launch_worker=fixture_worker(LAUNCHER, spec),
         temp_root=temp_root,
     )
     assert outcome.reason is None
@@ -452,8 +451,7 @@ def test_single_operation_without_batch_limits_still_reports_usage(tmp_path):
         requests_left=None,
         response_bytes_left=None,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=spec,
+        launch_worker=fixture_worker(LAUNCHER, spec),
         temp_root=temp_root,
     )
     assert outcome.reason is None
@@ -472,8 +470,7 @@ def test_zero_remaining_budget_starts_no_worker(tmp_path):
         requests_left=1,
         response_bytes_left=1024,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=fake_spec({}, calls_file=tmp_path / "calls.jsonl"),
+        launch_worker=fixture_worker(LAUNCHER, fake_spec({}, calls_file=tmp_path / "calls.jsonl")),
         temp_root=temp_root,
     )
     assert outcome.reason == "deadline"
@@ -498,8 +495,7 @@ def test_worker_crash_is_failure_with_unknown_usage(tmp_path):
         requests_left=4,
         response_bytes_left=1024,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=fake_spec(build_failure="SystemExit:7"),
+        launch_worker=fixture_worker(LAUNCHER, fake_spec(build_failure="SystemExit:7")),
         temp_root=temp_root,
     )
     assert outcome.reason == "worker_failure"
@@ -519,8 +515,7 @@ def test_worker_exit_zero_without_result_is_failure(tmp_path):
         requests_left=4,
         response_bytes_left=1024,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=fake_spec(build_failure="SystemExit:0"),
+        launch_worker=fixture_worker(LAUNCHER, fake_spec(build_failure="SystemExit:0")),
         temp_root=temp_root,
     )
     assert outcome.reason == "worker_failure"
@@ -545,8 +540,7 @@ def test_worker_result_corrupted_at_exit_is_not_accepted(tmp_path):
         requests_left=4,
         response_bytes_left=1024,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=spec,
+        launch_worker=fixture_worker(LAUNCHER, spec),
         temp_root=temp_root,
     )
     assert outcome.reason == "worker_failure"
@@ -585,8 +579,7 @@ def test_supervisor_has_no_fixed_result_representation_cap(tmp_path):
         requests_left=4,
         response_bytes_left=1024,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=spec,
+        launch_worker=fixture_worker(LAUNCHER, spec),
         temp_root=temp_root,
     )
     assert outcome.reason is None
@@ -612,8 +605,7 @@ def test_cleanup_failure_is_reported_by_name_without_pretending(tmp_path,
         requests_left=4,
         response_bytes_left=1024,
         provider_settings=ENABLED_FOOL,
-        launcher=LAUNCHER,
-        launcher_spec=spec,
+        launch_worker=fixture_worker(LAUNCHER, spec),
         temp_root=temp_root,
     )
     assert outcome.reason is None

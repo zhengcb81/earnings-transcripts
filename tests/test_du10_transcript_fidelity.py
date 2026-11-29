@@ -20,8 +20,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import transcript_extraction  # noqa: E402
-from transcript_extraction import (  # noqa: E402
+from src.earnings_transcripts.providers import transcript_extraction  # noqa: E402
+from src.earnings_transcripts.providers.transcript_extraction import (  # noqa: E402
     EXTRACTION_VERSION,
     EXTRACTION_VERSION_LEGACY,
     ExtractionError,

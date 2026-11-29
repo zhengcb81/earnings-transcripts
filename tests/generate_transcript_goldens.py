@@ -16,9 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import transcript_api  # noqa: E402
-import transcript_provider_transport  # noqa: E402
-import transcript_tool  # noqa: E402
+from src.earnings_transcripts.providers import transcript_api  # noqa: E402
+from src.earnings_transcripts.providers import transcript_provider_transport  # noqa: E402
 from tests.test_transcript_api import (  # noqa: E402
     FMP_URL,
     Q2_URL,
@@ -29,6 +28,7 @@ from tests.test_transcript_api import (  # noqa: E402
     make_request,
     transcript_html,
 )
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 _FAKE_KEY = "golden-fake-key"
@@ -64,7 +64,7 @@ def _run_cli(
             os.environ.pop("FMP_API_KEY", None)
         else:
             os.environ["FMP_API_KEY"] = key
-        exit_code = transcript_tool.main(
+        exit_code = run_tool_with_fixtures(
             argv, _session_factory=lambda: session, _provider_settings=settings
         )
     finally:

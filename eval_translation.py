@@ -11,13 +11,13 @@ Usage:
 
 import json
 import re
-from runtime_logging import record_local_failure
-from retrieval_diagnostics import exception_trace
+from src.earnings_transcripts.observability.runtime_logging import record_local_failure
+from src.earnings_transcripts.observability.retrieval_diagnostics import exception_trace
 import time
 import argparse
 from pathlib import Path
 
-from common import (
+from src.earnings_transcripts.storage.common import (
     load_config, extract_body, split_paragraphs,
     MiMoTranslator, MiniMaxTranslator, DeepSeekTranslator,
 )

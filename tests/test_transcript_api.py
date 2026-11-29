@@ -7,7 +7,8 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from transcript_api import ProviderSettings, discover_transcripts, fetch_transcript, fetch_transcript_candidate
+from src.earnings_transcripts.providers.transcript_api import ProviderSettings, discover_transcripts, fetch_transcript, fetch_transcript_candidate
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 
 QUOTE_URL = "https://www.fool.com/quote/nyse/acme/"
@@ -532,8 +533,7 @@ def test_fmp_enforces_canonical_content_byte_limit():
 def test_cli_single_request_intent_runs_real_fmp_chain(monkeypatch, tmp_path):
     """One explicit request is enough; the CLI must use the real API and fake HTTP."""
     import io
-    import transcript_tool
-    import translator
+    from src.earnings_transcripts.providers import translator
 
     def no_translation(*args, **kwargs):
         raise AssertionError("transcript tool must not initialize translation")
@@ -551,7 +551,7 @@ def test_cli_single_request_intent_runs_real_fmp_chain(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
     monkeypatch.setattr(sys, "stdout", output)
 
-    exit_code = transcript_tool.main(
+    exit_code = run_tool_with_fixtures(
         ["--request-stdin", "--include-source-payload"],
         _session_factory=lambda: session,
     )
@@ -569,7 +569,7 @@ def test_cli_single_request_intent_runs_real_fmp_chain(monkeypatch, tmp_path):
 
 
 def test_motley_fool_is_disabled_by_default_at_all_three_api_entries():
-    import transcript_api
+    from src.earnings_transcripts.providers import transcript_api
 
     cases = (
         (transcript_api.fetch_transcript, make_request()),
@@ -585,7 +585,7 @@ def test_motley_fool_is_disabled_by_default_at_all_three_api_entries():
 
 
 def test_fmp_missing_credentials_and_402_have_named_unavailable_results():
-    import transcript_api
+    from src.earnings_transcripts.providers import transcript_api
 
     request = make_request(provider="fmp")
     session = FakeSession({})
@@ -615,7 +615,7 @@ def test_fmp_missing_credentials_and_402_have_named_unavailable_results():
 
 
 def test_fmp_rate_limit_is_distinct_from_bad_provider_response():
-    import transcript_api
+    from src.earnings_transcripts.providers import transcript_api
 
     session = FakeSession({FMP_URL: FakeResponse(FMP_URL, b"", status_code=429)})
     result = transcript_api.fetch_transcript(
@@ -629,7 +629,7 @@ def test_fmp_rate_limit_is_distinct_from_bad_provider_response():
 
 
 def test_fy_only_request_makes_zero_http_calls():
-    import transcript_api
+    from src.earnings_transcripts.providers import transcript_api
 
     request = make_request(provider="fmp")
     request.pop("fiscal_quarter")
@@ -643,7 +643,7 @@ def test_fy_only_request_makes_zero_http_calls():
 
 
 def test_fmp_rejects_bad_effective_host_before_parsing_payload():
-    import transcript_api
+    from src.earnings_transcripts.providers import transcript_api
 
     session = FakeSession({
         FMP_URL: FakeResponse(
@@ -663,7 +663,7 @@ def test_fmp_rejects_bad_effective_host_before_parsing_payload():
 
 def test_fmp_timeout_and_raw_response_limit_are_named_failures():
     import requests
-    import transcript_api
+    from src.earnings_transcripts.providers import transcript_api
 
     request = make_request(provider="fmp", ticker="MSFT", exchange="nasdaq", fiscal_quarter=3)
     timed_out = FakeSession({FMP_URL: requests.Timeout()})
@@ -690,7 +690,7 @@ def test_fmp_timeout_and_raw_response_limit_are_named_failures():
 
 
 def test_same_exact_fmp_request_has_stable_content_identity():
-    import transcript_api
+    from src.earnings_transcripts.providers import transcript_api
 
     request = make_request(provider="fmp", ticker="MSFT", exchange="nasdaq", fiscal_quarter=3)
     payload = fmp_payload()

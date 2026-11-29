@@ -14,11 +14,11 @@ from .test_transcript_api import (
     fmp_payload,
     make_request,
 )
-from transcript_api import ProviderSettings, fetch_transcript
+from src.earnings_transcripts.providers.transcript_api import ProviderSettings, fetch_transcript
 
 
 def test_fmp_operation_capability_is_not_account_entitlement():
-    from transcript_api import provider_operation_capability
+    from src.earnings_transcripts.providers.transcript_api import provider_operation_capability
     exact = provider_operation_capability("fmp", "fetch", settings=ProviderSettings())
     assert exact["enabled"] and exact["supported"]
     assert exact["incremental_cost_usd"] == "0"
@@ -51,7 +51,7 @@ def test_invalid_fee_ceiling_rejected_before_http(ceiling):
 def test_incrementally_charged_operation_does_not_use_zero_ceiling(monkeypatch):
     # The provider gate moved to the pure preflight module (MB-ET); patch the
     # capability source where the gate now resolves it.
-    import transcript_preflight
+    from src.earnings_transcripts.contracts import transcript_preflight
     monkeypatch.setattr(transcript_preflight, "provider_operation_capability", lambda *a, **kw: {
         "enabled": True, "supported": True, "incremental_cost_usd": "0.25"}, raising=False)
     session = FakeSession({})
@@ -62,7 +62,7 @@ def test_incrementally_charged_operation_does_not_use_zero_ceiling(monkeypatch):
 
 
 def test_capabilities_cli_is_local_and_does_not_read_request_or_key(monkeypatch):
-    import transcript_tool
+    from src.earnings_transcripts.cli import tool_cli as transcript_tool
     output = io.StringIO()
     monkeypatch.setattr(sys, "stdout", output)
     monkeypatch.setenv("FMP_API_KEY", "fake-secret-never-output")
@@ -80,7 +80,7 @@ def test_capabilities_cli_is_local_and_does_not_read_request_or_key(monkeypatch)
 ])
 def test_supervisor_reports_actual_usage_separately_from_content_schema(monkeypatch, capsys, usage, complete):
     from types import SimpleNamespace
-    import transcript_tool
+    from src.earnings_transcripts.cli import tool_cli as transcript_tool
     request = make_request(provider="fmp", max_cost_usd="0.00")
     result = {"schema_version": "earnings-transcript-result/2", "request_id": request["request_id"],
               "status": "unavailable", "error_code": "provider_entitlement_required", "provider": "fmp"}

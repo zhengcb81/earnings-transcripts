@@ -36,8 +36,8 @@ from bs4.element import CData, NavigableString
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import legacy_projection_comparison  # noqa: E402
-import transcript_extraction  # noqa: E402
+from src.earnings_transcripts.storage import legacy_projection_comparison  # noqa: E402
+from src.earnings_transcripts.providers import transcript_extraction  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
     LAUNCHER,
     fake_spec,
@@ -52,7 +52,9 @@ from tests.test_transcript_api import (  # noqa: E402
     make_candidate_request,
     quote_html,
 )
-from transcript_api import ProviderSettings  # noqa: E402
+from src.earnings_transcripts.providers.transcript_api import ProviderSettings  # noqa: E402
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_batch_with_fixtures  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "du9_legacy_comparison"
 
@@ -302,7 +304,7 @@ def test_text_piece_visits_stay_linear_on_many_sibling_blocks(monkeypatch):
 
 
 def test_single_dom_observation_with_comparison_active(monkeypatch):
-    import transcript_extraction as module
+    from src.earnings_transcripts.providers import transcript_extraction as module
 
     original_parser = module.BeautifulSoup
     calls = {"count": 0}
@@ -958,8 +960,8 @@ def _no_feedback_writes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _forbid_translator(monkeypatch: pytest.MonkeyPatch) -> None:
-    import transcript_batch_translation  # noqa: E402
-    import translator
+    from src.earnings_transcripts.runtime import transcript_batch_translation  # noqa: E402
+    from src.earnings_transcripts.providers import translator
 
     def explode(*args, **kwargs):
         pytest.fail("translator must not be constructed by these runs")
@@ -991,7 +993,7 @@ def test_e2e_deep_fetch_reports_honest_version_with_bounded_comparison(
 ):
     """Real candidate-fetch entry, fake HTTP seam, deeply nested page: one
     DOM observation, bounded comparison work, honest /2 label, numbers intact."""
-    from transcript_api import fetch_transcript_candidate
+    from src.earnings_transcripts.providers.transcript_api import fetch_transcript_candidate
 
     _forbid_translator(monkeypatch)
     page = _nested_p_page(1200)
@@ -1064,7 +1066,6 @@ def test_e2e_existing_txt_reused_and_equal_page_reports_legacy_version(
     """Real scraper entry reuses the existing TXT without refetching, writes
     a complete original plus receipt for the equal page, and pre-existing
     files and owned inputs survive byte for byte."""
-    import scraper
 
     _forbid_translator(monkeypatch)
     out = tmp_path / "out"
@@ -1089,12 +1090,11 @@ def test_e2e_existing_txt_reused_and_equal_page_reports_legacy_version(
         },
         calls_file=calls_file,
     )
-    rc = scraper.main(
+    rc = run_batch_with_fixtures(
         ["--periods", "2026Q1,2026Q2", "--output", str(out)],
         _provider_settings=ProviderSettings(motley_fool_enabled=True),
         _companies=[ACME],
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=spec,
+        _launch_worker=fixture_worker(LAUNCHER, spec),
         _retrieval_temp_root=temp_root,
     )
     assert rc == 0
@@ -1138,7 +1138,6 @@ def test_e2e_existing_txt_reused_and_equal_page_reports_legacy_version(
 def test_e2e_failed_body_fetch_leaves_no_half_files(monkeypatch, tmp_path):
     """A failing body fetch through the real entry writes no original,
     receipt or temp file and reaps the retrieval temp root."""
-    import scraper
 
     _forbid_translator(monkeypatch)
     out = tmp_path / "out"
@@ -1157,12 +1156,11 @@ def test_e2e_failed_body_fetch_leaves_no_half_files(monkeypatch, tmp_path):
         },
         calls_file=calls_file,
     )
-    rc = scraper.main(
+    rc = run_batch_with_fixtures(
         ["--periods", "2026Q2", "--output", str(out)],
         _provider_settings=ProviderSettings(motley_fool_enabled=True),
         _companies=[ACME],
-        _retrieval_launcher=LAUNCHER,
-        _retrieval_spec=spec,
+        _launch_worker=fixture_worker(LAUNCHER, spec),
         _retrieval_temp_root=temp_root,
     )
     assert rc != 0

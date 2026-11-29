@@ -33,6 +33,8 @@ PYTHON = sys.executable
 from tests.test_feedback_observation import FEEDBACK_FAKE_KEY  # noqa: E402
 from tests.test_retrieval_runtime import LAUNCHER, fake_spec  # noqa: E402
 from tests.test_transcript_api import make_request  # noqa: E402
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 #: 测试专用密钥常量：只进入离线假会话，断言其绝不落在任何观察、明细或收据里。
 OFFLINE_KEY = FEEDBACK_FAKE_KEY
@@ -46,7 +48,7 @@ GUARD_SITECUSTOMIZE = (
 )
 
 READBACK_SCRIPT = (
-    "import json, sys\n"
+    "import json; import sys\n"
     "out, details = sys.argv[1], sys.argv[2]\n"
     "def rows(path):\n"
     "    try:\n"
@@ -517,7 +519,6 @@ def test_worker_result_load_failure_keeps_child_exit_and_parent_stage(tmp_path, 
     import io
     from unittest.mock import patch
 
-    import transcript_tool
 
     case = e2e_case_dir(tmp_path, "wf-garbage")
     out_path = case / "observations.jsonl"
@@ -545,10 +546,9 @@ def test_worker_result_load_failure_keeps_child_exit_and_parent_stage(tmp_path, 
         patch.object(sys, "stdout", out),
         patch.object(sys, "stderr", err),
     ):
-        rc = transcript_tool.main(
+        rc = run_tool_with_fixtures(
             ["--request-stdin", "--include-source-payload", "--report-usage"],
-            _retrieval_launcher=LAUNCHER,
-            _retrieval_spec=fake_spec(corrupt_result_at_exit="garbage"),
+            _launch_worker=fixture_worker(LAUNCHER, fake_spec(corrupt_result_at_exit="garbage")),
             _retrieval_temp_root=runtime,
             _feedback_evidence_ref="et-case:f4-garbage",
         )
@@ -580,11 +580,12 @@ def test_entitlement_402_stays_a_source_availability_fact(tmp_path):
     env = make_env(tmp_path)
     env.pop("RESEARCH_FEEDBACK_STATE_ROOT", None)
     env["RESEARCH_FEEDBACK_STATE_ROOT"] = str(tmp_path / "state-402")
+    env["PYTHONPATH"] = str(ROOT)
 
     completed = run_entry(
         env,
         [
-            ROOT / "tools" / "replay_feedback_case.py",
+            "-m", "tests.replay_feedback_case",
             "--case",
             "fmp-entitlement-402",
             "--out",
@@ -610,11 +611,12 @@ def test_usage_receipt_suppression_positive_control(tmp_path):
     out_path = case / "case.jsonl"
     env = make_env(tmp_path)
     env["RESEARCH_FEEDBACK_STATE_ROOT"] = str(tmp_path / "state-suppressed")
+    env["PYTHONPATH"] = str(ROOT)
 
     completed = run_entry(
         env,
         [
-            ROOT / "tools" / "replay_feedback_case.py",
+            "-m", "tests.replay_feedback_case",
             "--case",
             "usage-receipt-suppressed",
             "--out",
@@ -766,7 +768,7 @@ def test_concurrent_same_identity_producers_register_once(tmp_path):
 
 def test_join_keeps_first_delivery_unfrozen_until_one_producer_finishes(tmp_path):
     """A new writer may find a sibling's started row before it has a result."""
-    import transcript_feedback as feedback
+    from src.earnings_transcripts.observability import transcript_feedback as feedback
 
     inbox = tmp_path / "inbox"
     env = {
@@ -845,7 +847,6 @@ def test_host_supplied_evidence_ref_is_published_safely(tmp_path, monkeypatch):
     import io
     from unittest.mock import patch
 
-    import transcript_tool
 
     case = e2e_case_dir(tmp_path, "host-evidence")
     out_path = case / "observations.jsonl"
@@ -864,7 +865,7 @@ def test_host_supplied_evidence_ref_is_published_safely(tmp_path, monkeypatch):
             patch.object(sys, "stdout", out),
             patch.object(sys, "stderr", err),
         ):
-            rc = transcript_tool.main(
+            rc = run_tool_with_fixtures(
                 DISCOVER_ARGV[1:],
                 _feedback_evidence_ref=reference,
             )
@@ -960,8 +961,8 @@ def test_direct_started_journal_survives_hard_stop_and_republishes_once(tmp_path
     journal = state / "pending" / "et-direct-hard-stop--one.jsonl"
     script = """
 import time
-import transcript_feedback
-import transcript_tool
+from src.earnings_transcripts.observability import transcript_feedback
+from src.earnings_transcripts.cli import tool_cli as transcript_tool
 
 begin = transcript_feedback.begin_step
 def stage_then_wait(*args, **kwargs):
@@ -1394,7 +1395,7 @@ def test_scraper_empty_company_selection_preserves_exit_and_cold_reason(tmp_path
     guard = Path(env["PYTHONPATH"]) / "sitecustomize.py"
     with guard.open("a", encoding="utf-8") as script:
         script.write(
-            "import config, os\n"
+            "from src.earnings_transcripts.storage import config; import os\n"
             "config.load_config = lambda: {'paths': {'base_dir': os.getcwd(), "
             "'transcripts_dir': 'transcripts', 'companies_file': 'companies.txt'}}\n"
         )

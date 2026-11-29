@@ -18,9 +18,10 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-import transcript_tool
 from tests.test_retrieval_runtime import LAUNCHER, StallResponse, fake_spec, get_urls
 from tests.test_transcript_api import FMP_URL, FakeResponse, make_request
+from tests.worker_fixture import fixture_worker  # noqa: E402
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
 
 
 KEY = "offline-not-a-real-fmp-key"
@@ -107,10 +108,9 @@ def main(argv=None):
                 {"FMP_API_KEY": KEY, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"},
             ),
         ):
-            rc = transcript_tool.main(
+            rc = run_tool_with_fixtures(
                 ["--request-stdin", "--include-source-payload", "--report-usage"],
-                _retrieval_launcher=LAUNCHER,
-                _retrieval_spec=spec,
+                _launch_worker=fixture_worker(LAUNCHER, spec),
                 _retrieval_temp_root=runtime,
             )
         result = json.loads(out.getvalue())
