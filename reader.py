@@ -11,6 +11,7 @@ import webbrowser
 import threading
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from importlib.resources import files
 from urllib.parse import urlparse
 
 from config import load_config
@@ -54,7 +55,10 @@ class ReaderHandler(BaseHTTPRequestHandler):
     def serve_index(self):
         data = self.build_data()
         self._stage = "read-template"
-        html_template = _TEMPLATE_FILE.read_text(encoding="utf-8")
+        template = _TEMPLATE_FILE if _TEMPLATE_FILE.is_file() else files(
+            "earnings_transcripts.reader_assets"
+        ).joinpath("index.html")
+        html_template = template.read_text(encoding="utf-8")
         html = html_template.replace('/*__DATA__*/{}/*__END__*/', json.dumps(data, ensure_ascii=False))
         self._stage = "send-response"
         self._response_started = True

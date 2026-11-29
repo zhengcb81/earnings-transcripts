@@ -1,16 +1,19 @@
 """配置加载与路径解析。"""
 
 import logging
+import os
 from pathlib import Path
 
 from runtime_logging import EntryDiagnostics, configure_run_logging
 
 
-def load_config(config_path: Path = None) -> dict:
-    """加载 config.yaml，返回嵌套 dict。"""
+def load_config(config_path: Path | None = None) -> dict:
+    """加载显式配置；源码方式仍默认使用同目录的 config.yaml。"""
     import yaml  # 延迟导入，仅此处使用
+
     if config_path is None:
-        config_path = Path(__file__).parent / "config.yaml"
+        configured = os.environ.get("ET_CONFIG_PATH")
+        config_path = Path(configured) if configured else Path(__file__).parent / "config.yaml"
     if not config_path.exists():
         raise FileNotFoundError(f"Config not found: {config_path}")
     with open(config_path, "r", encoding="utf-8") as f:

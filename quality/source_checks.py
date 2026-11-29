@@ -25,7 +25,7 @@ def main() -> int:
     command = [sys.executable, "-B", "-m", "quality.anti_trick_gate_spec", mode, "--root", str(root)]
     for source in sorted(root.glob("*.py")):
         command.extend(("--source", source.name))
-    command.extend(("--source", "tools", "--storage", _STORAGE_OWNER))
+    command.extend(("--source", "src", "--source", "templates", "--source", "tools", "--storage", _STORAGE_OWNER))
     for source in _MACHINE_ENTRY_POINTS:
         command.extend(("--machine-entry", source))
     if not settings.record_baseline:

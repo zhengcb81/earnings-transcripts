@@ -7,3 +7,11 @@
 定向通过 87 项。两种格式的 JSON 和首页读回完整内容及原披露元数据。真正损坏的 UTF-8 原件保留 HTTP 500 和实际异常，新进程通过公开 `runtime-history` 按原 run/attempt 读回因果链，状态文件字节不变。补有无 provider 或翻译依赖的干净解释器测试。
 
 本机证据在 `C:/Temp/s6a/et-p308-proof/`。定向 XML 为 `reader-original-red.xml`、`reader-unheaded-red.xml` 和 `reader-owner-final.xml`。项目已有静态棘轮零新增问题，Ruff 和新增 owner 的 Python 3.10 类型检查通过。全局技能副本和正式部署仍由原发布路径处理。
+
+
+## Phase 3 正式安装首批
+
+- RED：在 `9d16cf5c` 执行 `pip wheel --no-index --no-deps --no-build-isolation` 缺安装清单。
+- GREEN：构建真实 wheel。SHA-256 为 `8a61693dd691d9ab72fc5cc5ba2e1bbadee6bff8d3a84def69539ea625c27dc0`。用公开 PyPI 依赖轮预置后在无全局 site-packages 的 venv 中离线安装，无 PYTHONPATH 的空工作目录按发布元数据运行六条 `--help`。真实 reader 两个 HTTP 路由返回原文，验证原字节不变，scraper dry-run 零写。真实安装包工具调用内部 worker，拒绝未授权的发现请求并成功输出零请求和零字节的原始收据。
+- 已删除入口与 worker 中的冗余 Python 路径注入。预算开发夹具移到 `tests`，原调用的 F4 故障路径继续从独立目录执行。CI 安装项目的实际发布依赖，源码扫描包括新增包和资源目录。
+- 本机 Windows 针对性离线 78 项通过。Ruff、实际生产 AST 原棘轮通过，扫描仍报告现有待清的入口与回放问题。验收证据在 `C:/Temp/s6a/et-p308-proof/installed-wheel-proof.json`、`packaging-native.xml`。

@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "earnings-transcripts"
+version = "0.1.0"
+description = "Retrieve and read original earnings call transcripts"
+requires-python = ">=3.10"
+readme = "README.md"
+dependencies = ["requests", "beautifulsoup4", "lxml", "PyYAML"]
+
+[project.optional-dependencies]
+translate = ["openai", "translatepy"]
+test = ["pytest", "openai", "translatepy"]
+
+[project.scripts]
+et-tool = "transcript_tool:main"
+et-scraper = "scraper:main"
+et-audit = "transcript_audit:main"
+et-translate = "translate:main"
+et-reader = "reader:main"
+et-interleave = "make_interleaved:main"
+
+[tool.setuptools]
+packages = ["earnings_transcripts", "earnings_transcripts.reader_assets"]
+py-modules = [
+    "cache",
+    "common",
+    "config",
+    "legacy_projection_comparison",
+    "lock",
+    "make_interleaved",
+    "naming",
+    "parser",
+    "reader",
+    "reader_data",
+    "retrieval_budget",
+    "retrieval_diagnostics",
+    "retrieval_lifecycle",
+    "retrieval_process",
+    "retrieval_protocol",
+    "retrieval_runtime",
+    "retrieval_worker",
+    "runtime_logging",
+    "runtime_scope",
+    "scraper",
+    "transcript_api",
+    "transcript_artifact",
+    "transcript_audit",
+    "transcript_contracts",
+    "transcript_extraction",
+    "transcript_feedback",
+    "transcript_preflight",
+    "transcript_provider_settings",
+    "transcript_tool",
+    "translate",
+    "translator",
+]
+
+[tool.setuptools.package-dir]
+earnings_transcripts = "src/earnings_transcripts"
+"earnings_transcripts.reader_assets" = "templates"
+
+[tool.setuptools.package-data]
+"earnings_transcripts.reader_assets" = ["index.html"]

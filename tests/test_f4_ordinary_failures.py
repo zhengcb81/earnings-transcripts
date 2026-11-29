@@ -444,12 +444,13 @@ def run_budget_e2e(env: dict, case: Path, name: str, case_name: str) -> dict:
     case_env["RESEARCH_FEEDBACK_OUT"] = str(out_path)
     case_env["RESEARCH_FEEDBACK_RUN_ID"] = f"f4-{case_name}"
     case_env["RESEARCH_FEEDBACK_ATTEMPT_ID"] = "one"
+    case_env["PYTHONPATH"] = str(ROOT)
     runtime = case / "rt"
     runtime.mkdir(exist_ok=True)
     completed = run_entry(
         case_env,
         [
-            ROOT / "tools" / "run_request_budget_e2e.py",
+            "-m", "tests.run_request_budget_e2e",
             "--case",
             name,
             "--temp-root",
@@ -897,6 +898,7 @@ def test_started_only_cut_point_is_recovered_without_new_requests(tmp_path):
     case = e2e_case_dir(tmp_path, "kill-started")
     out_path = case / "observations.jsonl"
     env["RESEARCH_FEEDBACK_OUT"] = str(out_path)
+    env["PYTHONPATH"] = str(ROOT)
     env["RESEARCH_FEEDBACK_RUN_ID"] = "f4-kill-started"
     env["RESEARCH_FEEDBACK_ATTEMPT_ID"] = "one"
     runtime = case / "rt"
@@ -906,7 +908,7 @@ def test_started_only_cut_point_is_recovered_without_new_requests(tmp_path):
         [
             PYTHON,
             "-B",
-            str(ROOT / "tools" / "run_request_budget_e2e.py"),
+            "-m", "tests.run_request_budget_e2e",
             "--case",
             "deadline",
             "--temp-root",

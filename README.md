@@ -13,7 +13,7 @@
 ## 快速开始
 
 ```bash
-pip install requests beautifulsoup4 lxml openai translatepy pyyaml
+python -m pip install ".[translate]"
 
 # 1. 下载（默认原语言；翻译需显式 --translate）
 python3 scraper.py --periods 2026Q1,2026Q2
@@ -22,6 +22,12 @@ python3 scraper.py --periods 2026Q1,2026Q2
 python3 reader.py
 # 浏览器打开 http://localhost:8765
 ```
+
+安装后可使用 `et-tool`、`et-scraper`、`et-audit`、`et-translate`、`et-reader` 和 `et-interleave`。
+发布包不带本机资料、密钥或配置。需要读取或处理本地原文的命令，通过 `ET_CONFIG_PATH`
+指向已有配置文件。源码目录下的原脚本也可以继续使用同目录 `config.yaml`。
+只采集或阅读原文时可以使用 `python -m pip install .`，翻译依赖按需安装。
+
 
 > **Windows 注意**：本机依赖装在 Miniconda 里，用 `C:/Miniconda/python.exe` 代替 `python3`
 > （WorkBuddy 自带的托管 Python 没装依赖，直接跑会 ImportError）。
@@ -440,10 +446,10 @@ An operation quota of128MiB is valid; it does not increase the fixed per-respons
 Offline replay (the formal tool entry and real worker, only HTTP transport mocked; pytest test dependency required):
 
 ```text
-python -X utf8 -B tools/run_request_budget_e2e.py --case padded-json --max-response-bytes 1024
-python -X utf8 -B tools/run_request_budget_e2e.py --case success --ticker MSFT --max-response-bytes 134217728
-python -X utf8 -B tools/run_request_budget_e2e.py --case deadline
-python -X utf8 -B tools/run_request_budget_e2e.py --case worker-loss
+python -X utf8 -B -m tests.run_request_budget_e2e --case padded-json --max-response-bytes 1024
+python -X utf8 -B -m tests.run_request_budget_e2e --case success --ticker MSFT --max-response-bytes 134217728
+python -X utf8 -B -m tests.run_request_budget_e2e --case deadline
+python -X utf8 -B -m tests.run_request_budget_e2e --case worker-loss
 ```
 
 The driver uses a fake key and no network, preserves its immutable original fixture, restores its owned temporary root, and emits a small receipt/SHA proof. It cannot demonstrate real FMP entitlement or paid-account availability. Full focused tests use pytest because the existing test modules are pytest functions with fixtures; a unittest import reporting zero tests is not validation.

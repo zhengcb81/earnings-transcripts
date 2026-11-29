@@ -23,8 +23,6 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
 import retrieval_runtime
 import transcript_feedback
 from retrieval_lifecycle import RetrievalTrace

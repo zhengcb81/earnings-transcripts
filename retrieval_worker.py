@@ -21,8 +21,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
 from retrieval_budget import BatchBudget, BudgetSession, UsageCounter
 from retrieval_diagnostics import ExceptionFact, capture_provider_failure, exception_trace, worker_trace_line
 from retrieval_lifecycle import RetrievalTrace, WorkerLifetime

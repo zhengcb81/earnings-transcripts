@@ -14,16 +14,13 @@ import io
 import json
 import os
 import sys
-import tempfile  # noqa: E402 - explicit repository bootstrap
-from pathlib import Path  # noqa: E402 - explicit repository bootstrap
-from unittest.mock import patch  # noqa: E402 - explicit repository bootstrap
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-import transcript_tool  # noqa: E402 - explicit repository bootstrap
-from tests.test_retrieval_runtime import LAUNCHER, StallResponse, fake_spec, get_urls  # noqa: E402 - explicit repository bootstrap
-from tests.test_transcript_api import FMP_URL, FakeResponse, make_request  # noqa: E402 - explicit repository bootstrap
+import transcript_tool
+from tests.test_retrieval_runtime import LAUNCHER, StallResponse, fake_spec, get_urls
+from tests.test_transcript_api import FMP_URL, FakeResponse, make_request
 
 
 KEY = "offline-not-a-real-fmp-key"

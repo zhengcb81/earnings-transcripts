@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install ET test dependencies
-        run: python -m pip install pytest requests beautifulsoup4 lxml openai translatepy pyyaml
+        run: python -m pip install ".[test]"
       - name: Verify source on one runner
         if: matrix.shard == 0 && matrix.platform == 'linux'
         run: |
