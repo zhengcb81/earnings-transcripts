@@ -22,6 +22,7 @@ from common import (
 
 from runtime_logging import DiagnosticArgumentParser, EntryDiagnostics
 from runtime_scope import state_root
+from transcript_interleaving import make_interleaved
 from transcript_feedback import observed_entry, report_entry_failure
 
 log = logging.getLogger(__name__)
@@ -51,7 +52,6 @@ def translate_transcript(
 
     # Generate interleaved txt
     try:
-        from make_interleaved import make_interleaved
         txt_path = make_interleaved(cfg, out_path, runtime=runtime)
         if txt_path:
             log.info(f"  Interleaved: {txt_path.name}")

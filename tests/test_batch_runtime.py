@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import scraper  # noqa: E402
+from retrieval_budget import BatchBudget, BatchBudgetExceeded, BudgetSession  # noqa: E402
+import transcript_batch_execution  # noqa: E402
+import transcript_batch_originals  # noqa: E402
+import transcript_batch_retrieval  # noqa: E402
+import transcript_batch_translation  # noqa: E402
 from transcript_api import DEFAULT_PROVIDER_SETTINGS, ProviderSettings  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
     LAUNCHER,
@@ -247,7 +252,7 @@ def test_default_run_never_translates_or_constructs_translator(
         pytest.fail("translator must not be constructed without --translate")
 
     monkeypatch.setattr(translator.TranslatorFactory, "create", explode)
-    monkeypatch.setattr(scraper, "TranslatorFactory", translator.TranslatorFactory)
+    monkeypatch.setattr(transcript_batch_translation, "TranslatorFactory", translator.TranslatorFactory)
     calls_file = tmp_path / "calls.jsonl"
     out = tmp_path / "out"
     rc = run_main(
@@ -333,45 +338,45 @@ def test_list_with_explicit_periods_prints_only_matching_metadata(
 
 
 def test_budget_session_blocks_http_once_requests_are_exhausted():
-    budget = scraper.BatchBudget(
+    budget = BatchBudget(
         max_requests=1, max_seconds=60.0,
         max_response_bytes=10 * 1024 * 1024, max_output_bytes=10 * 1024 * 1024,
     )
     inner = FakeSession({QUOTE_URL: FakeResponse(QUOTE_URL, quote_html())})
-    session = scraper._BudgetSession(inner, budget)
+    session = BudgetSession(inner, budget)
     response = session.get(QUOTE_URL, stream=True)
     for _ in response.iter_content(chunk_size=1024):
         pass
-    with pytest.raises(scraper.BatchBudgetExceeded):
+    with pytest.raises(BatchBudgetExceeded):
         session.get(QUOTE_URL, stream=True)
     assert len(inner.calls) == 1  # exhaustion never triggers a retry
 
 
 def test_budget_session_with_expired_deadline_makes_zero_http():
-    budget = scraper.BatchBudget(
+    budget = BatchBudget(
         max_requests=5, max_seconds=0.0,
         max_response_bytes=1024, max_output_bytes=1024,
     )
     inner = FakeSession({})
-    session = scraper._BudgetSession(inner, budget)
-    with pytest.raises(scraper.BatchBudgetExceeded):
+    session = BudgetSession(inner, budget)
+    with pytest.raises(BatchBudgetExceeded):
         session.get(QUOTE_URL, stream=True)
     assert inner.calls == []
 
 
 def test_expired_batch_budget_starts_no_worker(tmp_path):
     """Zero remaining quota must be rejected before any worker is spawned."""
-    budget = scraper.BatchBudget(5, 0.0, 1024, 1024)
+    budget = BatchBudget(5, 0.0, 1024, 1024)
     calls_file = tmp_path / "calls.jsonl"
     temp_root = tmp_path / "rt"
     temp_root.mkdir()
-    ctx = scraper._RetrievalContext(
+    ctx = transcript_batch_retrieval.RetrievalContext(
         launcher=LAUNCHER,
         launcher_spec=fake_spec({}, calls_file=calls_file),
         temp_root=temp_root,
         api_key=None,
     )
-    outcome = scraper._supervise(
+    outcome = transcript_batch_retrieval.supervise(
         budget, ctx, ENABLED_FOOL, "list",
         {
             "ticker": "ACME", "exchange": "nyse", "as_of_date": "2026-09-30",
@@ -401,12 +406,12 @@ def test_batch_supervisor_passes_only_the_unspent_original_deadline(monkeypatch)
             return RetrievalOutcome({}, {"requests_used": 1, "response_bytes_used": 20}, None, 0)
         return RetrievalOutcome(None, None, "deadline", 1)
 
-    monkeypatch.setattr(scraper, "run_retrieval", launch)
-    budget = scraper.BatchBudget(5, 10.0, 1024, 1024)
-    context = scraper._RetrievalContext()
-    assert scraper._supervise(budget, context, ENABLED_FOOL, "list", {}).reason is None
-    assert scraper._supervise(budget, context, ENABLED_FOOL, "list", {}).reason == "deadline"
-    assert scraper._supervise(budget, context, ENABLED_FOOL, "list", {}) is None
+    monkeypatch.setattr(transcript_batch_retrieval, "run_retrieval", launch)
+    budget = BatchBudget(5, 10.0, 1024, 1024)
+    context = transcript_batch_retrieval.RetrievalContext()
+    assert transcript_batch_retrieval.supervise(budget, context, ENABLED_FOOL, "list", {}).reason is None
+    assert transcript_batch_retrieval.supervise(budget, context, ENABLED_FOOL, "list", {}).reason == "deadline"
+    assert transcript_batch_retrieval.supervise(budget, context, ENABLED_FOOL, "list", {}) is None
     assert calls == [(10.0, 5), (6.0, 4)]
     assert budget.exhausted == "batch_deadline" and budget.usage_unknown
 
@@ -583,9 +588,9 @@ def test_store_original_reports_byte_conflict_and_reused(
     existing = out / "ACME" / "ACME_Q2_2026_earnings_call.txt"
     existing.parent.mkdir(parents=True)
     existing.write_text("stored original\n", encoding="utf-8")
-    budget = scraper.BatchBudget(10, 60.0, 10 * 1024 * 1024, 10 * 1024 * 1024)
+    budget = BatchBudget(10, 60.0, 10 * 1024 * 1024, 10 * 1024 * 1024)
 
-    conflict = scraper._store_original(
+    conflict = transcript_batch_originals._store_original(
         cfg, fn, company,
         {"quarter": "Q2 2026", "content": "different body", "url": Q2_URL,
          "title": "t", "source": "motley_fool", "char_count": 15,
@@ -595,7 +600,7 @@ def test_store_original_reports_byte_conflict_and_reused(
     assert conflict[0] == "output_conflict"
     assert existing.read_text(encoding="utf-8") == "stored original\n"
 
-    reused = scraper._store_original(
+    reused = transcript_batch_originals._store_original(
         cfg, fn, company,
         {"quarter": "Q2 2026", "content": "stored original", "url": Q2_URL,
          "title": "t", "source": "motley_fool", "char_count": 15,
@@ -962,14 +967,14 @@ def test_interrupted_receipt_write_keeps_original_and_reports_legacy(
 ):
     """收据写入中断：原件已落盘不丢，下次按 legacy 头部证明保守报告。"""
 
-    original_write = scraper.write_atomic
+    original_write = transcript_batch_originals.write_atomic
 
     def refuse_receipt(path, payload):
         if path.name.endswith(".receipt.json"):
             raise OSError("receipt destination unavailable")
         return original_write(path, payload)
 
-    monkeypatch.setattr(scraper, "write_atomic", refuse_receipt)
+    monkeypatch.setattr(transcript_batch_originals, "write_atomic", refuse_receipt)
     out = tmp_path / "out"
     rc = run_main(
         monkeypatch,
@@ -1017,7 +1022,7 @@ def test_reuse_of_verified_legacy_file_never_constructs_translator(
         pytest.fail("translator must not be constructed without --translate")
 
     monkeypatch.setattr(translator.TranslatorFactory, "create", explode)
-    monkeypatch.setattr(scraper, "TranslatorFactory", translator.TranslatorFactory)
+    monkeypatch.setattr(transcript_batch_translation, "TranslatorFactory", translator.TranslatorFactory)
     out = tmp_path / "out"
     seeded = _seed_header_original(
         out,
@@ -1075,14 +1080,14 @@ def test_temp_file_is_cleaned_when_write_fails(tmp_path, monkeypatch):
     fn = scraper.FileNaming(cfg)
     out = tmp_path / "out"
     out.mkdir()
-    budget = scraper.BatchBudget(10, 60.0, 10 * 1024 * 1024, 10 * 1024 * 1024)
+    budget = BatchBudget(10, 60.0, 10 * 1024 * 1024, 10 * 1024 * 1024)
 
     def boom(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(scraper.os, "replace", boom)
+    monkeypatch.setattr(transcript_batch_originals.os, "replace", boom)
     with pytest.raises(OSError):
-        scraper._store_original(
+        transcript_batch_originals._store_original(
             cfg, fn, ACME,
             {"quarter": "Q2 2026", "content": "fresh body", "url": Q2_URL,
              "title": "t", "source": "motley_fool", "char_count": 10,
@@ -1191,7 +1196,7 @@ def test_unexpected_batch_exception_leaves_a_redacted_native_cause(tmp_path, mon
     def fail_summary(*args, **kwargs):
         raise OSError(13, "Authorization: Bearer FAKE_ET_BATCH_TEXT", "FAKE_ET_BATCH_PATH")
 
-    monkeypatch.setattr(scraper, "save_summary", fail_summary)
+    monkeypatch.setattr(transcript_batch_execution, "save_summary", fail_summary)
     rc = run_main(
         monkeypatch,
         ["--source", "fmp", "--periods", "2026Q3", "--output", str(out)],

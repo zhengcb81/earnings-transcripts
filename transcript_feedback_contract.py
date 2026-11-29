@@ -80,6 +80,8 @@ REASON_STATUS = {
     # period and cutoff
     "call_after_as_of": "not_found",
     "publication_after_as_of": "not_found",
+    # batch-only period resolution
+    "need_explicit_periods": "period_unresolved",
 }
 
 #: Issue keys are the owner-approved rule signatures of a deviation.

@@ -29,7 +29,6 @@ import sys
 import tempfile
 import time
 from contextlib import suppress
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
@@ -37,6 +36,7 @@ from retrieval_diagnostics import WorkerStderr, exception_trace, log_exception_t
 from retrieval_lifecycle import TRACE_ENV, RetrievalTrace
 from retrieval_process import worker_launch_options, kill_worker_group
 from retrieval_protocol import (
+    RetrievalOutcome as RetrievalOutcome,
     REQUEST_FILENAME,
     RESULT_FILENAME,
     WORKER_ERROR_FILENAME,  # re-exported: the parent reads what the child wrote
@@ -78,24 +78,6 @@ class _CleanupFailure(TypedDict):
     stage: Literal["remove_workdir", "exit_unconfirmed", "stop_descendants"]
     exception_type: str | None
     errno: int | None
-
-
-@dataclass(frozen=True)
-class RetrievalOutcome:
-    """Result of one supervised retrieval.
-
-    ``result`` is the existing wire result, or ``None`` when the worker outcome
-    cannot be trusted. ``usage`` is the internal consumption report, or
-    ``None`` when it is unknown (never substitute zero). ``reason`` is
-    ``None`` | ``"deadline"`` | ``"worker_failure"`` | ``"worker_not_started"``. ``diagnostics`` is the
-    sanitized supervisor/child diagnostic, or ``None`` on normal completion.
-    """
-
-    result: dict[str, Any] | None
-    usage: dict[str, Any] | None
-    reason: str | None
-    exit_code: int | None
-    diagnostics: dict[str, Any] | None = field(default=None)
 
 
 def _read_worker_error(workdir: Path) -> dict[str, Any]:

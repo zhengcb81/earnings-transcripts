@@ -17,6 +17,7 @@ legal result whose size was authorized by the caller's own quota.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,25 @@ RESULT_FILENAME = "result.json"
 WORKER_ERROR_FILENAME = "worker_error.json"
 WORKER_ERROR_SCHEMA = "et-retrieval-worker-error/1"
 MAX_REQUEST_FILE_BYTES = 4 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class RetrievalOutcome:
+    """Result of one supervised retrieval.
+
+    ``result`` is the existing wire result, or ``None`` when the worker outcome
+    cannot be trusted. ``usage`` is the internal consumption report, or
+    ``None`` when it is unknown (never substitute zero). ``reason`` is
+    ``None`` | ``"deadline"`` | ``"worker_failure"`` | ``"worker_not_started"``. ``diagnostics`` is the
+    sanitized supervisor/child diagnostic, or ``None`` on normal completion.
+    """
+
+    result: dict[str, Any] | None
+    usage: dict[str, Any] | None
+    reason: str | None
+    exit_code: int | None
+    diagnostics: dict[str, Any] | None = field(default=None)
+
 
 # JSON escaping expands one byte by at most 6x (\uXXXX for control characters);
 # base64 expands by 4/3. Both content_utf8 and the extracted title are bounded

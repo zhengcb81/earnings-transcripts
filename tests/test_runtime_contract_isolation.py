@@ -102,6 +102,29 @@ def test_feedback_checks_run_without_file_or_cli_owners():
     assert result.returncode == 0, result.stderr
 
 
+def test_exact_batch_periods_have_no_retrieval_or_entrypoint_dependency():
+    result = _run_script(
+        """
+        import sys
+        sys.path.insert(0, __ROOT__)
+
+        class Blocker:
+            def find_spec(self, name, path=None, target=None):
+                if name.split(".")[0] in {
+                    "scraper", "transcript_api", "transcript_feedback", "retrieval_runtime",
+                    "transcript_extraction", "requests", "bs4",
+                }:
+                    raise ImportError("period policy reached retrieval or entrypoint")
+                return None
+
+        sys.meta_path.insert(0, Blocker())
+        from transcript_batch_policy import parse_periods
+        assert parse_periods("2026Q1,2025Q4,2026Q1") == [(2026, 1), (2025, 4)]
+        """
+    )
+    assert result.returncode == 0, result.stderr
+
+
 # ── ET-01: supervisor imports no provider implementation ────────────
 
 

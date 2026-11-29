@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import scraper  # noqa: E402
+import transcript_batch_translation  # noqa: E402
 import transcript_tool  # noqa: E402
 import transcript_extraction  # noqa: E402
 from transcript_api import (  # noqa: E402
@@ -70,7 +71,7 @@ def _forbid_translator(monkeypatch: pytest.MonkeyPatch) -> None:
         pytest.fail("translator must not be constructed by these runs")
 
     monkeypatch.setattr(translator.TranslatorFactory, "create", explode)
-    monkeypatch.setattr(scraper, "TranslatorFactory", translator.TranslatorFactory)
+    monkeypatch.setattr(transcript_batch_translation, "TranslatorFactory", translator.TranslatorFactory)
 
 
 def _run_tool(

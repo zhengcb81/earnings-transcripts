@@ -10,6 +10,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import scraper  # noqa: E402
+import transcript_batch_retrieval  # noqa: E402
+from translator import TranslatorFactory  # noqa: E402
 from transcript_artifact import receipt_path, verify_stored_original  # noqa: E402
 from tests.test_transcript_artifact import attach_receipt, make_text, write_txt  # noqa: E402
 
@@ -73,8 +75,8 @@ def test_actual_cli_reuses_bad_note_original_without_llm_or_download(tmp_path, m
     monkeypatch.setattr(scraper, "load_config", lambda: {"paths": {"base_dir": str(tmp_path)}})
     def forbidden(*_args, **_kwargs):
         raise AssertionError("reuse must not translate or download")
-    monkeypatch.setattr(scraper, "run_retrieval", forbidden)
-    monkeypatch.setattr(scraper.TranslatorFactory, "create", forbidden)
+    monkeypatch.setattr(transcript_batch_retrieval, "run_retrieval", forbidden)
+    monkeypatch.setattr(TranslatorFactory, "create", forbidden)
     rc = scraper.main(["--source", "fmp", "--periods", "2026Q3", "--output", str(out)],
         _companies=[{"ticker": "ACME", "name_en": "Acme", "name_cn": "示例", "exchange": "nyse"}])
     assert rc == 0

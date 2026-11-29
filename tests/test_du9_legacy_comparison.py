@@ -958,14 +958,14 @@ def _no_feedback_writes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _forbid_translator(monkeypatch: pytest.MonkeyPatch) -> None:
-    import scraper
+    import transcript_batch_translation  # noqa: E402
     import translator
 
     def explode(*args, **kwargs):
         pytest.fail("translator must not be constructed by these runs")
 
     monkeypatch.setattr(translator.TranslatorFactory, "create", explode)
-    monkeypatch.setattr(scraper, "TranslatorFactory", translator.TranslatorFactory)
+    monkeypatch.setattr(transcript_batch_translation, "TranslatorFactory", translator.TranslatorFactory)
 
 
 def _snapshot_paths(paths: list[Path]) -> dict[str, tuple[str, int]]:
