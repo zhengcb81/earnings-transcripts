@@ -54,7 +54,7 @@ from tests.test_transcript_api import (  # noqa: E402
 )
 from src.earnings_transcripts.providers.transcript_api import ProviderSettings  # noqa: E402
 from tests.worker_fixture import fixture_worker  # noqa: E402
-from tests.application_fixtures import run_batch_with_fixtures  # noqa: E402
+from tests.batch_app_fixture import run_batch_with_fixtures  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "du9_legacy_comparison"
 

@@ -109,7 +109,7 @@ GUARD_SITECUSTOMIZE = (
 #: existing private seams to ``main``.
 DRIVER = (
     "import json; import sys\n"
-    "from tests.application_fixtures import run_batch_with_fixtures\n"
+    "from tests.batch_app_fixture import run_batch_with_fixtures\n"
     "from tests.worker_fixture import fixture_worker\n"
     "from tests.test_f4_batch_replay import BATCH_LAUNCHER\n"
     "from src.earnings_transcripts.providers.transcript_api import ProviderSettings\n"

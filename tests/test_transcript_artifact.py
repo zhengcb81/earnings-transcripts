@@ -15,6 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from src.earnings_transcripts.storage import transcript_artifact  # noqa: E402
 from src.earnings_transcripts.storage.transcript_artifact import (  # noqa: E402
     EXTRACTION_VERSION,
     KIND_AUDIT_LEGACY,
@@ -592,7 +593,7 @@ def test_write_atomic_failure_keeps_existing_and_cleans_temp(tmp_path, monkeypat
     def boom(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr("transcript_artifact.os.replace", boom)
+    monkeypatch.setattr(transcript_artifact.os, "replace", boom)
     with pytest.raises(OSError):
         write_atomic(target, b"new")
     assert target.read_bytes() == b"original"

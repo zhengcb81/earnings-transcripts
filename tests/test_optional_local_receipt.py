@@ -14,7 +14,7 @@ from src.earnings_transcripts.runtime import transcript_batch_retrieval  # noqa:
 from src.earnings_transcripts.providers.translator import TranslatorFactory  # noqa: E402
 from src.earnings_transcripts.storage.transcript_artifact import receipt_path, verify_stored_original  # noqa: E402
 from tests.test_transcript_artifact import attach_receipt, make_text, write_txt  # noqa: E402
-from tests.application_fixtures import run_batch_with_fixtures  # noqa: E402
+from tests.batch_app_fixture import run_batch_with_fixtures  # noqa: E402
 
 
 @pytest.mark.parametrize("sidecar", [

@@ -8,9 +8,12 @@ from pathlib import Path
 import sys
 from http.client import HTTPConnection
 from http.server import HTTPServer
+from importlib.resources import files
 from threading import Thread
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from src.earnings_transcripts import reader_assets
+from src.earnings_transcripts.cli import reader_cli
 from src.earnings_transcripts.cli.reader_cli import ReaderHandler
 from src.earnings_transcripts.storage.common import load_config
 
@@ -22,7 +25,7 @@ def cfg():
 
 def test_homepage_serves_real_template_and_company_data(tmp_path, monkeypatch):
     (tmp_path / "companies.txt").write_text("TEST|测试公司|Example Inc|nasdaq\n", encoding="utf-8")
-    monkeypatch.setattr("reader.load_config", lambda: {
+    monkeypatch.setattr(reader_cli, "load_config", lambda: {
         "paths": {
             "base_dir": str(tmp_path),
             "companies_file": "companies.txt",
@@ -101,8 +104,8 @@ class TestReaderHandler:
 
     def test_template_file_exists(self):
         """HTML 模板文件存在。"""
-        template = Path(__file__).parent.parent / "templates" / "index.html"
-        assert template.exists()
+        template = files(reader_assets).joinpath("index.html")
+        assert template.is_file()
         content = template.read_text(encoding="utf-8")
         assert "__DATA__" in content
         assert "__END__" in content

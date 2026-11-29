@@ -43,7 +43,8 @@ from tests.test_transcript_api import (  # noqa: E402
     quote_html,
 )
 from tests.worker_fixture import fixture_worker  # noqa: E402
-from tests.application_fixtures import run_batch_with_fixtures, run_tool_with_fixtures  # noqa: E402
+from tests.application_fixtures import run_tool_with_fixtures  # noqa: E402
+from tests.batch_app_fixture import run_batch_with_fixtures  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "du7_extraction"
 ACME = {"ticker": "ACME", "name_en": "Acme", "name_cn": "亚克力", "exchange": "nyse"}

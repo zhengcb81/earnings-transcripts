@@ -45,3 +45,10 @@
 - 54 个运行模块落入六个实际职责包。旧源码命令路径接到同一实现，安装包仅包含 `earnings_transcripts` 和命令元数据，生产源码无 `sys.path.insert`、无测试导入。CI 按两平台和原分片运行，静态检查包含实际 src。两平台的单个分片增加一次测试目录外的已安装 `et-tool --capabilities` 冒烟。
 - 原 AST 检查覆盖 74 文件、零环、零新增违规。最长运行源码 490 行。Windows 清洁 wheel 验收证据 `C:/Temp/s6a/et-p308-proof/namespaced-wheel-proof.json`，wheel SHA-256 为 `eff35f21b125c2ce383b2f444c4fed0b5b33895c0d32d202f66d52f7bbd58f85`。空目录运行七个真实安装入口，访问 reader 首页和 JSON，还读取实际工作者零请求、零字节收据与同一 run/attempt 冷读详情。测试原件字节一致。
 - 之前发布线基础实现 `6594617e5952a6f032fa215d54aaf581df37fea4` 的 Linux 完整复验 870 项通过。当前新增应用与分层包的公开测试、原件、故障日志、精确双平台全量与独审分别绑定当前候选。
+
+### 首轮全量差异与收口
+
+- 生产代码候选为 047b02aaee49d5d70dd0c92b7384e0e312e8a16a。Linux 首轮 866 通过、7 失败，Windows 首轮 865 通过、8 失败。旧绑定指向三个已搬迁资源或模块。四个工作者零翻译断言发现测试装配本身同时导入了批次和翻译包。
+- 请求装配和批次装配分开，保留工作者“不加载翻译”断言。真实 reader 模板的检查改为读包资源，原子失败测试命中实际写入层。Linux 原失败 7/7，Windows 原失败 8/8，证据分别为 final-fixture-linux-7.xml 和 final-fixture-windows-8.xml。
+- Windows 首轮额外一例本地翻译回环子进程触到原 20 秒测试截止。原日志只有 config-load 启动记录，未见回环服务结果，单独复验通过。测试截止、断言和生产代码均未因这一例变化。
+- Linux 以真实 console scripts 从无关空目录复验七入口、reader HTTP、原文不变和工作者同身份冷读。wheel SHA-256 为 12f29547fb1f076834ff64a4badf1cd19d71206448f345f3fb3c7553c88cafb1，收据 namespaced-wheel-linux-proof.json。两平台 wheel 的生产输入沿用同一已验树。
