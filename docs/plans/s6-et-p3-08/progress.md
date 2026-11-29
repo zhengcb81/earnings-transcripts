@@ -52,3 +52,10 @@
 - 请求装配和批次装配分开，保留工作者“不加载翻译”断言。真实 reader 模板的检查改为读包资源，原子失败测试命中实际写入层。Linux 原失败 7/7，Windows 原失败 8/8，证据分别为 final-fixture-linux-7.xml 和 final-fixture-windows-8.xml。
 - Windows 首轮额外一例本地翻译回环子进程触到原 20 秒测试截止。原日志只有 config-load 启动记录，未见回环服务结果，单独复验通过。测试截止、断言和生产代码均未因这一例变化。
 - Linux 以真实 console scripts 从无关空目录复验七入口、reader HTTP、原文不变和工作者同身份冷读。wheel SHA-256 为 12f29547fb1f076834ff64a4badf1cd19d71206448f345f3fb3c7553c88cafb1，收据 namespaced-wheel-linux-proof.json。两平台 wheel 的生产输入沿用同一已验树。
+
+### 本机验收与交接
+
+- 验收源码和测试提交 ff0c3b23f29c0fe85eea1e543e9fdc84a2feddf3。Windows 873/873、395.82 秒，Linux 873/873、214.28 秒，零失败、零错误、零跳过。首次 Windows 回环超时在保留原测试截止的完整复验中通过。
+- 保留两份原执行清单。字节预算测试中 NVDA、MSFT 两个相同参数由 pytest 生成的名称不同，其余 ID 一致。
+- 两套 JUnit、执行清单、真实本文和工作者的双平台 wheel 验收位于 C:/Temp/s6a/et-p308-proof。phase3-et-final-acceptance.json 绑定源码 SHA、两侧证据和测试临时目录清理。完整套件含真实本机 HTTP、失败冷读、进程硬停、孙进程回收和原件读取。
+- 总控核验同版 GitHub Actions 六个测试分片和 coverage 全绿。候选交总控并线。[同版运行](https://github.com/zhengcb81/earnings-transcripts/actions/runs/46255475783)。
