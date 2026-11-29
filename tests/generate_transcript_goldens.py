@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import transcript_api  # noqa: E402
+import transcript_provider_transport  # noqa: E402
 import transcript_tool  # noqa: E402
 from tests.test_transcript_api import (  # noqa: E402
     FMP_URL,
@@ -31,7 +32,7 @@ from tests.test_transcript_api import (  # noqa: E402
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 _FAKE_KEY = "golden-fake-key"
-_ORIGINAL_DATETIME = transcript_api.datetime
+_ORIGINAL_DATETIME = transcript_provider_transport.datetime
 
 
 class _FixedDateTime:
@@ -98,7 +99,7 @@ def build_goldens() -> dict[str, bytes]:
         "fmp_v2.request.json": fmp_request_bytes,
         "motley_candidate_v2.request.json": candidate_request_bytes,
     }
-    transcript_api.datetime = _FixedDateTime
+    transcript_provider_transport.datetime = _FixedDateTime
     try:
         goldens["fmp_v2.fetched.json"] = _run_cli(
             ["--request-stdin", "--include-source-payload"],
@@ -159,7 +160,7 @@ def build_goldens() -> dict[str, bytes]:
             expected_calls=1,
         )
     finally:
-        transcript_api.datetime = _ORIGINAL_DATETIME
+        transcript_provider_transport.datetime = _ORIGINAL_DATETIME
     manifest = {
         "producer": "earnings-transcripts/transcript_tool.main",
         "result_schema": transcript_api.RESULT_SCHEMA_WITH_SOURCE_PAYLOAD,

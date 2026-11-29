@@ -113,7 +113,8 @@ def test_unexpected_provider_failure_retains_identity_and_cause_without_exceptio
     assert "request_ref=" + sha256(b"s1-et-001").hexdigest()[:16] in entry.getMessage()
     assert "KeyError" in entry.getMessage() and "ValueError" in entry.getMessage()
     assert "cause" in entry.getMessage()
-    assert "transcript_api.py" in entry.getMessage()
+    expected_owner = "transcript_api.py" if operation == "fetch" else "transcript_discovery.py"
+    assert expected_owner in entry.getMessage()
 
 
 def worker_session(spec, context):

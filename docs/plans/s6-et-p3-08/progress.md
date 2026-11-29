@@ -15,3 +15,10 @@
 - GREEN：构建真实 wheel。SHA-256 为 `8a61693dd691d9ab72fc5cc5ba2e1bbadee6bff8d3a84def69539ea625c27dc0`。用公开 PyPI 依赖轮预置后在无全局 site-packages 的 venv 中离线安装，无 PYTHONPATH 的空工作目录按发布元数据运行六条 `--help`。真实 reader 两个 HTTP 路由返回原文，验证原字节不变，scraper dry-run 零写。真实安装包工具调用内部 worker，拒绝未授权的发现请求并成功输出零请求和零字节的原始收据。
 - 已删除入口与 worker 中的冗余 Python 路径注入。预算开发夹具移到 `tests`，原调用的 F4 故障路径继续从独立目录执行。CI 安装项目的实际发布依赖，源码扫描包括新增包和资源目录。
 - 本机 Windows 针对性离线 78 项通过。Ruff、实际生产 AST 原棘轮通过，扫描仍报告现有待清的入口与回放问题。验收证据在 `C:/Temp/s6a/et-p308-proof/installed-wheel-proof.json`、`packaging-native.xml`。
+
+
+## Phase 3 供应商所有权拆分
+
+- 首轮用独立解释器封锁公开 API、HTML 栈和批次入口。旧版没有可单独加载的 FMP 所有者，实测 RED。新版 FMP 可从同一守卫下加载。
+- 原 `transcript_api.py` 1,416 行拆出 FMP 供应商、Motley Fool 的读取和地址核验、发现、候选抓取及共用预算/原字节回执。公开调用和原 schema 保留，原来仅为测试改写的时钟及解析 seam 更新到真正执行语句。分拆后的这些模块分别为 317、299、322、290、215 和 110 行。
+- 复验 Windows 无窗定向 215 项。真实工作者预算、安全 URL、付费状态、原始字节和确定性离线回放等原断言继续执行。报告 `C:/Temp/s6a/et-p308-proof/provider-owners-native.xml`，Ruff 及现有全生产 AST 检查通过，零新违规、零环。

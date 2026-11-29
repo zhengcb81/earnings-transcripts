@@ -56,6 +56,26 @@ def test_local_reader_loads_without_the_legacy_facade_or_translation_stack():
     assert result.returncode == 0, result.stderr
 
 
+def test_fmp_provider_loads_without_the_facade_or_html_stack():
+    result = _run_script(
+        """
+        import sys
+        sys.path.insert(0, __ROOT__)
+
+        class Blocker:
+            def find_spec(self, name, path=None, target=None):
+                if name.split(".")[0] in {"transcript_api", "transcript_extraction", "bs4", "scraper"}:
+                    raise ImportError("FMP reached the HTML provider or entrypoint")
+                return None
+
+        sys.meta_path.insert(0, Blocker())
+        from transcript_fmp import fetch_fmp_transcript
+        assert callable(fetch_fmp_transcript)
+        """
+    )
+    assert result.returncode == 0, result.stderr
+
+
 # ── ET-01: supervisor imports no provider implementation ────────────
 
 
@@ -509,7 +529,8 @@ def test_worker_and_provider_consume_the_published_budget_and_preflight():
     from decimal import Decimal
 
     assert retrieval_worker.BudgetSession is retrieval_budget.BudgetSession
-    assert transcript_api.BudgetSession is retrieval_budget.BudgetSession
+    import transcript_provider_transport
+    assert transcript_provider_transport.BudgetSession is retrieval_budget.BudgetSession
     assert retrieval_budget._BudgetSession is retrieval_budget.BudgetSession
 
     for name in ("InvalidRequest", "validate_request", "build_result", "check_provider_request", "is_valid_ticker"):

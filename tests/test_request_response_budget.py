@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 import retrieval_runtime  # noqa: E402 - explicit repository bootstrap
 import transcript_api as api  # noqa: E402 - explicit repository bootstrap
+import transcript_fmp  # noqa: E402 - explicit repository bootstrap
 import transcript_tool  # noqa: E402 - explicit repository bootstrap
 from retrieval_budget import (  # noqa: E402 - explicit repository bootstrap
     BatchBudget,
@@ -180,7 +181,7 @@ def test_response_quota_is_optional_but_supplied_value_is_positive_nonbool_integ
 
 
 def test_explicit_operation_quota_does_not_inherit_provider_default_hardcap(monkeypatch):
-    monkeypatch.setattr(api, "MAX_FMP_RESPONSE_BYTES", 512)
+    monkeypatch.setattr(transcript_fmp, "MAX_FMP_RESPONSE_BYTES", 512)
     response = Chunks([padded_payload(1024)])
     budget = UsageCounter()
     session = _BudgetSession(FakeSession({FMP_URL: response}), budget)

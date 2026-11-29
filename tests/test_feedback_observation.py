@@ -22,6 +22,8 @@ sys.path.insert(0, str(ROOT))
 
 import transcript_api  # noqa: E402
 import transcript_feedback  # noqa: E402
+import transcript_fmp  # noqa: E402
+import transcript_provider_transport  # noqa: E402
 import transcript_tool  # noqa: E402
 from tests.test_retrieval_runtime import (  # noqa: E402
     LAUNCHER,
@@ -408,8 +410,8 @@ def test_every_status_and_reason_the_product_can_emit_is_documented():
 
     statuses: set[str] = set()
     reasons: set[str] = set()
-    for name in ("transcript_api.py", "transcript_preflight.py", "transcript_tool.py"):
-        tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
+    for path in sorted(ROOT.glob("transcript_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 function = node.func
@@ -475,7 +477,7 @@ def test_a_fetch_claiming_a_foreign_period_is_a_deviation(monkeypatch, tmp_path)
     2026-Q3. The business result claims the requested period, so the
     ownership check must report the deviation instead of passing it on.
     """
-    monkeypatch.setattr(transcript_api, "_fmp_period", lambda item: (2026, 3))
+    monkeypatch.setattr(transcript_fmp, "_fmp_period", lambda item: (2026, 3))
     recorder = recorder_for(tmp_path)
     request = fmp_request(request_id="fb-foreign-period-001")
     page = fmp_payload(period="Q2")
@@ -573,7 +575,7 @@ def test_a_known_usage_is_reported_as_known(monkeypatch, tmp_path):
 def test_feedback_enabled_and_disabled_publish_the_same_business_bytes(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(transcript_api, "datetime", _FixedDateTime)
+    monkeypatch.setattr(transcript_provider_transport, "datetime", _FixedDateTime)
     page = fmp_payload()
     request = fmp_request(request_id="fb-parity-001")
     argv = ["--request-stdin", "--include-source-payload", "--report-usage"]
