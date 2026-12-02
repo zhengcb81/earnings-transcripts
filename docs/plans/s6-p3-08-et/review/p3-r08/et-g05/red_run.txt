@@ -1,0 +1,419 @@
+FFFFFFFFFFFF.                                                            [100%]
+================================== FAILURES ===================================
+_____________ test_short_nonempty_main_body_extracts_with_warning _____________
+
+    def test_short_nonempty_main_body_extracts_with_warning():
+>       result = transcript_extraction.extract(SHORT_MAIN_PAGE)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_s6_short_archival_transcripts.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+page = b"<html><head><meta charset='utf-8'></head><body><h1>ACME Q4 1999 Earnings Call</h1><main><p>Operator: Good afternoon....1999 with record fourth quarter revenue, and management previewed the year 2000 rollout plan.</p></main></body></html>"
+
+    def extract(page: bytes) -> ExtractionResult:
+        if _ends_in_unfinished_markup(page):
+            raise ExtractionError("truncated_markup")
+        soup = BeautifulSoup(page, "html.parser")
+        title_node = soup.find("h1")
+        title_runs: list[tuple[int, Tag, str]] = []
+        if title_node is not None:
+            _collect_runs(title_node, title_node, _is_droppable(title_node), title_runs, {})
+        title = " ".join(_paragraphs(title_runs))
+        main = soup.find("main")
+        if main is None:
+            raise ExtractionError("missing_main")
+    
+        runs: list[tuple[int, Tag, str]] = []
+        state: dict[str, bool] = {}
+        _collect_runs(main, main, _is_droppable(main), runs, state)
+        paragraphs = _paragraphs(runs)
+        body = "\n\n".join(paragraphs).strip()
+    
+        if not title:
+            raise ExtractionError("missing_title")
+        if len(body) < MIN_CONTENT_CHARS:
+>           raise ExtractionError("empty_body")
+E           src.earnings_transcripts.providers.transcript_extraction.ExtractionError: empty_body
+
+src\earnings_transcripts\providers\transcript_extraction.py:300: ExtractionError
+__________________ test_article_wrapped_1999q4_page_extracts __________________
+
+    def test_article_wrapped_1999q4_page_extracts():
+        """The ledger regression: an <article>-wrapped 150-char '1999Q4' page."""
+>       result = transcript_extraction.extract(SHORT_ARTICLE_PAGE)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_s6_short_archival_transcripts.py:138: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+page = b"<html><head><meta charset='utf-8'></head><body><h1>ACME Q4 1999 Earnings Call</h1><article><p>Operator: Good afterno...9 with record fourth quarter revenue, and management previewed the year 2000 rollout plan.</p></article></body></html>"
+
+    def extract(page: bytes) -> ExtractionResult:
+        if _ends_in_unfinished_markup(page):
+            raise ExtractionError("truncated_markup")
+        soup = BeautifulSoup(page, "html.parser")
+        title_node = soup.find("h1")
+        title_runs: list[tuple[int, Tag, str]] = []
+        if title_node is not None:
+            _collect_runs(title_node, title_node, _is_droppable(title_node), title_runs, {})
+        title = " ".join(_paragraphs(title_runs))
+        main = soup.find("main")
+        if main is None:
+>           raise ExtractionError("missing_main")
+E           src.earnings_transcripts.providers.transcript_extraction.ExtractionError: missing_main
+
+src\earnings_transcripts\providers\transcript_extraction.py:289: ExtractionError
+___________ test_readable_region_fallback_preserves_sibling_blocks ____________
+
+    def test_readable_region_fallback_preserves_sibling_blocks():
+        """The DU7 missing_main fixture has two sibling <p> blocks directly in
+        body: the largest-readable-region fallback must keep both, not just the
+        biggest single block."""
+>       result = transcript_extraction.extract(_page("missing_main"))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_s6_short_archival_transcripts.py:149: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+page = b'<html><body><h1>ACME Q2 2026 Earnings Call</h1>\r\n<p>Operator: Good afternoon, and welcome to the ACME second quart... rollout, customer qualification, capacity expansion and overseas launch schedule in detail.</p>\r\n</body></html>\r\n'
+
+    def extract(page: bytes) -> ExtractionResult:
+        if _ends_in_unfinished_markup(page):
+            raise ExtractionError("truncated_markup")
+        soup = BeautifulSoup(page, "html.parser")
+        title_node = soup.find("h1")
+        title_runs: list[tuple[int, Tag, str]] = []
+        if title_node is not None:
+            _collect_runs(title_node, title_node, _is_droppable(title_node), title_runs, {})
+        title = " ".join(_paragraphs(title_runs))
+        main = soup.find("main")
+        if main is None:
+>           raise ExtractionError("missing_main")
+E           src.earnings_transcripts.providers.transcript_extraction.ExtractionError: missing_main
+
+src\earnings_transcripts\providers\transcript_extraction.py:289: ExtractionError
+_______________ test_unreliable_pages_never_become_transcripts ________________
+
+    def test_unreliable_pages_never_become_transcripts():
+        # empty main: nothing readable
+        with pytest.raises(transcript_extraction.ExtractionError) as empty:
+            transcript_extraction.extract(_page("empty_body"))
+        assert empty.value.reason == "empty_body"
+        # navigation/login shell: every text run lives in dropped containers
+        with pytest.raises(transcript_extraction.ExtractionError) as shell:
+            transcript_extraction.extract(NAV_SHELL_PAGE)
+>       assert shell.value.reason == "empty_body"
+E       AssertionError: assert 'missing_main' == 'empty_body'
+E         
+E         - empty_body
+E         + missing_main
+
+tests\test_s6_short_archival_transcripts.py:163: AssertionError
+__________________ test_parse_periods_accepts_archival_years __________________
+
+    def test_parse_periods_accepts_archival_years():
+>       assert parse_periods("1999Q4") == [(1999, 4)]
+               ^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_s6_short_archival_transcripts.py:174: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+raw = '1999Q4'
+
+    def parse_periods(raw: str) -> list[tuple[int, int]]:
+        """Parse ``2025Q4,2026Q1`` into exact (FY, Q) pairs; raise ValueError otherwise."""
+        periods: list[tuple[int, int]] = []
+        for token in raw.split(","):
+            token = token.strip()
+            match = _PERIOD_TOKEN_RE.match(token)
+            if not match:
+>               raise ValueError(token)
+E               ValueError: 1999Q4
+
+src\earnings_transcripts\runtime\transcript_batch_policy.py:80: ValueError
+_________ test_parse_quarter_label_accepts_archival_and_compact_forms _________
+
+    def test_parse_quarter_label_accepts_archival_and_compact_forms():
+>       assert parse_quarter_label("Q4 1999") == (1999, 4)
+E       AssertionError: assert None == (1999, 4)
+E        +  where None = parse_quarter_label('Q4 1999')
+
+tests\test_s6_short_archival_transcripts.py:183: AssertionError
+_______ test_archival_original_with_receipt_verifies_and_stays_readonly _______
+
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_archival_original_with_re0')
+
+    def test_archival_original_with_receipt_verifies_and_stays_readonly(tmp_path):
+        from src.earnings_transcripts.storage.transcript_artifact import (
+            receipt_path,
+            write_atomic,
+        )
+    
+        text = _archival_text({
+            "Company": "Acme (亚克力)",
+            "Ticker": "ACME",
+            "Quarter": "Q4 1999",
+            "Source": "motley_fool",
+            "URL": Q4_1999_URL,
+            "Characters": str(len(SHORT_BODY_TEXT)),
+        })
+        txt = tmp_path / "ACME" / "ACME_Q4_1999_earnings_call.txt"
+        txt.parent.mkdir(parents=True)
+        txt.write_text(text, encoding="utf-8")
+        write_atomic(receipt_path(txt), _receipt_bytes(txt, 1999, 4, body=text))
+    
+        before = _seal(tmp_path)
+>       verdict = verify_stored_original(txt, ticker="ACME", quarter="Q4 1999")
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_s6_short_archival_transcripts.py:241: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+txt_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_archival_original_with_re0/ACME/ACME_Q4_1999_earnings_call.txt')
+ticker = 'ACME', quarter = 'Q4 1999', cfg = None, expected_url = None
+
+    def verify_stored_original(
+        txt_path: Path,
+        *,
+        ticker: str,
+        quarter: str,
+        cfg: dict | None = None,
+        expected_url: str | None = None,
+    ) -> ArtifactVerdict:
+        """核验已有原件能否被复用；只读，绝不修改任何文件。
+    
+        判定顺序：严格解码 → 正文非空 → 头部矛盾（Ticker/URL/Quarter）→
+        收据（schema/身份/期间/字节绑定）→ 无收据时头部可证明性。
+        完整性边界：只证明“当前字节 = 收据字节、身份/期间相符”，
+        不证明内容完整（无法凭关键词判断截断）。
+        """
+        expected = parse_quarter_label(quarter)
+        if expected is None:
+>           raise ValueError(f"unparseable expected quarter label: {quarter!r}")
+E           ValueError: unparseable expected quarter label: 'Q4 1999'
+
+src\earnings_transcripts\storage\transcript_artifact.py:399: ValueError
+____________ test_period_conflict_evidence_is_kept_byte_identical _____________
+
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_period_conflict_evidence_0')
+
+    def test_period_conflict_evidence_is_kept_byte_identical(tmp_path):
+        from src.earnings_transcripts.storage.transcript_artifact import (
+            receipt_path,
+            write_atomic,
+        )
+    
+        # header claims a different quarter than the requested archival one
+        text = _archival_text({
+            "Company": "Acme (亚克力)",
+            "Ticker": "ACME",
+            "Quarter": "Q3 2026",
+            "Source": "motley_fool",
+            "URL": Q4_1999_URL,
+            "Characters": str(len(SHORT_BODY_TEXT)),
+        })
+        txt = tmp_path / "ACME" / "ACME_Q4_1999_earnings_call.txt"
+        txt.parent.mkdir(parents=True)
+        txt.write_text(text, encoding="utf-8")
+        before = _seal(tmp_path)
+>       verdict = verify_stored_original(txt, ticker="ACME", quarter="Q4 1999")
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_s6_short_archival_transcripts.py:266: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+txt_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_period_conflict_evidence_0/ACME/ACME_Q4_1999_earnings_call.txt')
+ticker = 'ACME', quarter = 'Q4 1999', cfg = None, expected_url = None
+
+    def verify_stored_original(
+        txt_path: Path,
+        *,
+        ticker: str,
+        quarter: str,
+        cfg: dict | None = None,
+        expected_url: str | None = None,
+    ) -> ArtifactVerdict:
+        """核验已有原件能否被复用；只读，绝不修改任何文件。
+    
+        判定顺序：严格解码 → 正文非空 → 头部矛盾（Ticker/URL/Quarter）→
+        收据（schema/身份/期间/字节绑定）→ 无收据时头部可证明性。
+        完整性边界：只证明“当前字节 = 收据字节、身份/期间相符”，
+        不证明内容完整（无法凭关键词判断截断）。
+        """
+        expected = parse_quarter_label(quarter)
+        if expected is None:
+>           raise ValueError(f"unparseable expected quarter label: {quarter!r}")
+E           ValueError: unparseable expected quarter label: 'Q4 1999'
+
+src\earnings_transcripts\storage\transcript_artifact.py:399: ValueError
+_____ test_tool_entry_reads_back_company_period_body_and_short_diagnostic _____
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B97676F0>
+
+    def test_tool_entry_reads_back_company_period_body_and_short_diagnostic(
+        monkeypatch,
+    ):
+        session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, SHORT_ARTICLE_PAGE)})
+>       rc, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_s6_short_archival_transcripts.py:328: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B97676F0>
+session = <tests.test_transcript_api.FakeSession object at 0x000001E7B96CA270>
+request = {'request_id': 'test-request-001', 'ticker': 'ACME', 'exchange': 'nyse', 'fiscal_year': 1999, ...}
+
+    def _run_tool(monkeypatch: pytest.MonkeyPatch, session: FakeSession,
+                  request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        import io
+    
+        monkeypatch.delenv("FMP_API_KEY", raising=False)
+        monkeypatch.setenv("RESEARCH_FEEDBACK_DISABLED", "1")
+>       monkeypatch.setattr(sys, "stdin", io.StringIO(_json.dumps(request)))
+                                                      ^^^^^
+E       NameError: name '_json' is not defined. Did you forget to import '_json'?
+
+tests\test_s6_short_archival_transcripts.py:298: NameError
+____________ test_tool_entry_unreliable_pages_stay_provider_errors ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B9265220>
+
+    def test_tool_entry_unreliable_pages_stay_provider_errors(monkeypatch):
+        for bad_page in (NAV_SHELL_PAGE, TRUNCATED_PAGE, _page("empty_body")):
+            session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, bad_page)})
+>           rc, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_s6_short_archival_transcripts.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B9265220>
+session = <tests.test_transcript_api.FakeSession object at 0x000001E7B91A3890>
+request = {'request_id': 'test-request-001', 'ticker': 'ACME', 'exchange': 'nyse', 'fiscal_year': 1999, ...}
+
+    def _run_tool(monkeypatch: pytest.MonkeyPatch, session: FakeSession,
+                  request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        import io
+    
+        monkeypatch.delenv("FMP_API_KEY", raising=False)
+        monkeypatch.setenv("RESEARCH_FEEDBACK_DISABLED", "1")
+>       monkeypatch.setattr(sys, "stdin", io.StringIO(_json.dumps(request)))
+                                                      ^^^^^
+E       NameError: name '_json' is not defined. Did you forget to import '_json'?
+
+tests\test_s6_short_archival_transcripts.py:298: NameError
+________ test_batch_entry_downloads_1999q4_and_reruns_without_refetch _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B9696B10>
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_batch_entry_downloads_1990')
+
+    def test_batch_entry_downloads_1999q4_and_reruns_without_refetch(
+        monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("RESEARCH_FEEDBACK_DISABLED", "1")
+        out = tmp_path / "out"
+        sentinel = tmp_path / "sentinel.bin"
+        sentinel.write_bytes(SENTINEL)
+    
+        calls_file = tmp_path / "calls.jsonl"
+        spec = fake_spec(
+            {
+                "https://www.fool.com/quote/nyse/acme/": FakeResponse(
+                    "https://www.fool.com/quote/nyse/acme/",
+                    b"<html><body><a href='" + Q4_1999_URL.encode()
+                    + b"'>transcript</a></body></html>",
+                ),
+                Q4_1999_URL: FakeResponse(Q4_1999_URL, SHORT_ARTICLE_PAGE),
+            },
+            calls_file=calls_file,
+        )
+        temp_root = tmp_path / "rt"
+        temp_root.mkdir()
+        common = dict(
+            _provider_settings=_settings(),
+            _companies=[ACME],
+            _launch_worker=fixture_worker(LAUNCHER, spec),
+            _retrieval_temp_root=temp_root,
+        )
+        rc = run_batch_with_fixtures(
+            ["--periods", "1999Q4", "--output", str(out)], **common
+        )
+>       assert rc == 0
+E       assert 2 == 0
+
+tests\test_s6_short_archival_transcripts.py:379: AssertionError
+---------------------------- Captured stderr call -----------------------------
+error: invalid --periods token: [REDACTED]
+__________ test_batch_entry_preserves_conflicting_archival_original ___________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B97CF130>
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_batch_entry_preserves_con0')
+
+    def test_batch_entry_preserves_conflicting_archival_original(
+        monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("RESEARCH_FEEDBACK_DISABLED", "1")
+        out = tmp_path / "out"
+        original = out / "ACME" / "ACME_Q4_1999_earnings_call.txt"
+        original.parent.mkdir(parents=True)
+        original.write_text(
+            _archival_text({
+                "Company": "Acme (亚克力)",
+                "Ticker": "ACME",
+                "Quarter": "Q3 2026",
+                "Source": "motley_fool",
+                "URL": Q4_1999_URL,
+                "Characters": str(len(SHORT_BODY_TEXT)),
+            }),
+            encoding="utf-8",
+        )
+        before = _seal(tmp_path)
+    
+        calls_file = tmp_path / "calls.jsonl"
+        spec = fake_spec(
+            {
+                "https://www.fool.com/quote/nyse/acme/": FakeResponse(
+                    "https://www.fool.com/quote/nyse/acme/",
+                    b"<html><body><a href='" + Q4_1999_URL.encode()
+                    + b"'>transcript</a></body></html>",
+                ),
+                Q4_1999_URL: FakeResponse(Q4_1999_URL, SHORT_ARTICLE_PAGE),
+            },
+            calls_file=calls_file,
+        )
+        temp_root = tmp_path / "rt"
+        temp_root.mkdir()
+        rc = run_batch_with_fixtures(
+            ["--periods", "1999Q4", "--output", str(out)],
+            _provider_settings=_settings(),
+            _companies=[ACME],
+            _launch_worker=fixture_worker(LAUNCHER, spec),
+            _retrieval_temp_root=temp_root,
+        )
+        assert rc != 0
+        # the conflict is a named failure and the original evidence is untouched
+>       assert get_urls(calls_file) == [QUOTE_URL]
+E       AssertionError: assert [] == ['https://www...e/nyse/acme/']
+E         
+E         Right contains one more item: 'https://www.fool.com/quote/nyse/acme/'
+E         Use -v to get more diff
+
+tests\test_s6_short_archival_transcripts.py:453: AssertionError
+---------------------------- Captured stderr call -----------------------------
+error: invalid --periods token: [REDACTED]
+=========================== short test summary info ===========================
+FAILED tests/test_s6_short_archival_transcripts.py::test_short_nonempty_main_body_extracts_with_warning
+FAILED tests/test_s6_short_archival_transcripts.py::test_article_wrapped_1999q4_page_extracts
+FAILED tests/test_s6_short_archival_transcripts.py::test_readable_region_fallback_preserves_sibling_blocks
+FAILED tests/test_s6_short_archival_transcripts.py::test_unreliable_pages_never_become_transcripts
+FAILED tests/test_s6_short_archival_transcripts.py::test_parse_periods_accepts_archival_years
+FAILED tests/test_s6_short_archival_transcripts.py::test_parse_quarter_label_accepts_archival_and_compact_forms
+FAILED tests/test_s6_short_archival_transcripts.py::test_archival_original_with_receipt_verifies_and_stays_readonly
+FAILED tests/test_s6_short_archival_transcripts.py::test_period_conflict_evidence_is_kept_byte_identical
+FAILED tests/test_s6_short_archival_transcripts.py::test_tool_entry_reads_back_company_period_body_and_short_diagnostic
+FAILED tests/test_s6_short_archival_transcripts.py::test_tool_entry_unreliable_pages_stay_provider_errors
+FAILED tests/test_s6_short_archival_transcripts.py::test_batch_entry_downloads_1999q4_and_reruns_without_refetch
+FAILED tests/test_s6_short_archival_transcripts.py::test_batch_entry_preserves_conflicting_archival_original
+12 failed, 1 passed in 3.51s

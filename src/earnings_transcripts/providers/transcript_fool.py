@@ -26,9 +26,11 @@ from .transcript_provider_transport import (
 )
 
 
+# ET-G05: archival 19xx quarters resolve from slugs too, so an archived
+# ``acme-q4-1999`` candidate matches the exact period instead of ``None``.
 _PERIOD_PATTERNS = (
-    re.compile(r"(?:^|[-/])q([1-4])[-_](20\d{2})(?:[-/]|$)", re.IGNORECASE),
-    re.compile(r"(?:^|[-/])(20\d{2})[-_]q([1-4])(?:[-/]|$)", re.IGNORECASE),
+    re.compile(r"(?:^|[-/])q([1-4])[-_]((?:19|20)\d{2})(?:[-/]|$)", re.IGNORECASE),
+    re.compile(r"(?:^|[-/])((?:19|20)\d{2})[-_]q([1-4])(?:[-/]|$)", re.IGNORECASE),
 )
 _TRANSCRIPT_PATH_RE = re.compile(
     r"/earnings/call-transcripts/(\d{4})/(\d{2})/(\d{2})/([a-z0-9-]+)/?",

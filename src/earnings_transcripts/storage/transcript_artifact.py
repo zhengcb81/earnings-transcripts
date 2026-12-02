@@ -48,7 +48,12 @@ FAILURE_OUTCOMES = frozenset(
     }
 )
 
-_LABEL_RE = re.compile(r"^Q([1-4])\s+(20\d{2})$", re.IGNORECASE)
+# ET-G05: archival quarters accept 19xx years; the compact ``1999Q4`` form is
+# accepted beside the stored header render form ``Q4 1999``. Everything else
+# (fiscal ``1999-Q4``, slashes, empty, Q5, 5-digit years) stays unparseable.
+_LABEL_RE = re.compile(r"^Q([1-4])\s+((?:19|20)\d{2})$", re.IGNORECASE)
+_COMPACT_LABEL_RE = re.compile(r"^((?:19|20)\d{2})Q([1-4])$", re.IGNORECASE)
+_FISCAL_PERIOD_RE = re.compile(r"((?:19|20)\d{2})-Q([1-4])")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -85,11 +90,15 @@ def receipt_path(txt_path: Path) -> Path:
 
 
 def parse_quarter_label(label: str) -> tuple[int, int] | None:
-    """``"Q3 2026"`` → ``(2026, 3)``；无法解析返回 None（不当作证据也不当矛盾）。"""
-    match = _LABEL_RE.match((label or "").strip())
-    if match is None:
-        return None
-    return int(match.group(2)), int(match.group(1))
+    """``"Q3 2026"``/``"2026Q3"`` → ``(2026, 3)``；无法解析返回 None（不当作证据也不当矛盾）。"""
+    text = (label or "").strip()
+    render = _LABEL_RE.match(text)
+    if render is not None:
+        return int(render.group(2)), int(render.group(1))
+    compact = _COMPACT_LABEL_RE.match(text)
+    if compact is not None:
+        return int(compact.group(1)), int(compact.group(2))
+    return None
 
 
 def sha256_hex(data: bytes) -> str:
@@ -362,7 +371,7 @@ def _receipt_binding_conflict(observation: dict | None, *, ticker: str,
             or (type(quarter) is int and 1 <= quarter <= 4 and quarter != period[1])):
         return OUTCOME_PERIOD_MISMATCH, "period_mismatch"
     label = observation.get("fiscal_period")
-    match = re.fullmatch(r"(20\d{2})-Q([1-4])", label) if isinstance(label, str) else None
+    match = _FISCAL_PERIOD_RE.fullmatch(label) if isinstance(label, str) else None
     if match and (int(match.group(1)), int(match.group(2))) != period:
         return OUTCOME_PERIOD_MISMATCH, "period_mismatch"
     url = observation.get("source_url")

@@ -39,10 +39,12 @@ DEFAULT_MAX_OUTPUT_BYTES = 32 * 1024 * 1024
 DEFAULT_REQUEST_TIMEOUT = 30
 
 
-_PERIOD_TOKEN_RE = re.compile(r"^(20\d{2})Q([1-4])$", re.IGNORECASE)
+# ET-G05: ``--periods`` accepts archival 19xx years beside 20xx; the fiscal
+# label grammar mirrors the receipt ``<year>-Q<quarter>`` binding.
+_PERIOD_TOKEN_RE = re.compile(r"^((?:19|20)\d{2})Q([1-4])$", re.IGNORECASE)
 
 
-_FISCAL_LABEL_RE = re.compile(r"^(20\d{2})-Q([1-4])$")
+_FISCAL_LABEL_RE = re.compile(r"^((?:19|20)\d{2})-Q([1-4])$")
 
 
 PROVIDER_SCOPE_STATUSES = frozenset(

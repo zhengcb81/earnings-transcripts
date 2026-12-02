@@ -73,12 +73,16 @@ def test_structural_labels_entities_numbers_and_section_order():
     assert len(parts) == 8
 
 
-def test_missing_main_is_provider_failure():
-    from src.earnings_transcripts.providers.transcript_api import _ProviderFailure
-    import pytest
+def test_missing_main_falls_back_to_readable_region():
+    """ET-G05: without ``<main>`` the readable body region still extracts
+    (main → article → largest block); the sibling blocks all survive and the
+    fallback is named in the diagnostics."""
+    from src.earnings_transcripts.providers.transcript_api import _extract_body as _body
 
-    with pytest.raises(_ProviderFailure):
-        _extract_body(_page("missing_main"))
+    title, body = _body(_page("missing_main"))
+    assert title == "ACME Q2 2026 Earnings Call"
+    assert "Operator: Good afternoon" in body
+    assert "Management described the commercial rollout" in body
 
 
 def test_multi_main_keeps_current_first_main_behavior():

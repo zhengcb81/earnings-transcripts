@@ -157,7 +157,13 @@ def test_legacy_and_new_versions_coexist_with_body_binding():
 
 
 def test_error_paths_do_not_write_partial_files(tmp_path):
-    """Extraction failure is a pure result error: no file writes at all."""
+    """Extraction failure is a pure result error: no file writes at all.
+
+    ET-G05: ``missing_main`` now extracts through the readable-region
+    fallback, so the error-path probe keeps only pages without reliable
+    body text (the old missing_main mis-rejection is asserted positively in
+    test_du7_extraction_edges and test_s6_short_archival_transcripts).
+    """
     from src.earnings_transcripts.providers.transcript_api import _ProviderFailure
     import pytest
 
@@ -165,11 +171,13 @@ def test_error_paths_do_not_write_partial_files(tmp_path):
     marker.write_bytes(b"keep-me")
     before = sorted(p.name for p in tmp_path.iterdir())
 
-    for bad in ("missing_main.html", "empty_body.html"):
-        with pytest.raises(transcript_extraction.ExtractionError):
-            transcript_extraction.extract(_page(bad))
-        with pytest.raises(_ProviderFailure):
-            transcript_api._extract_body(_page(bad))
+    with pytest.raises(transcript_extraction.ExtractionError):
+        transcript_extraction.extract(_page("empty_body.html"))
+    with pytest.raises(_ProviderFailure):
+        transcript_api._extract_body(_page("empty_body.html"))
+    # the former missing_main rejection now yields a real transcript
+    title, body = transcript_api._extract_body(_page("missing_main.html"))
+    assert title and body
 
     after = sorted(p.name for p in tmp_path.iterdir())
     assert before == after

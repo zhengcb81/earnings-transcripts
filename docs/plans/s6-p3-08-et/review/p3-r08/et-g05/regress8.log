@@ -1,0 +1,391 @@
+............................................................F.FFFF...... [ 83%]
+..........F...                                                           [100%]
+================================== FAILURES ===================================
+_______ test_single_operation_without_batch_limits_still_reports_usage ________
+
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/regress8/test_single_operation_without_0')
+
+    def test_single_operation_without_batch_limits_still_reports_usage(tmp_path):
+        """The tool path enforces no batch quota but must never claim 0 consumed."""
+        calls_file = tmp_path / "calls.jsonl"
+        temp_root = tmp_path / "rt"
+        temp_root.mkdir()
+        spec = fake_spec({QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q2_URL))},
+                         calls_file=calls_file)
+>       outcome = retrieval_runtime.run_retrieval(
+            "list",
+            list_params(),
+            remaining_seconds=10.0,
+            requests_left=None,
+            response_bytes_left=None,
+            provider_settings=ENABLED_FOOL,
+            launch_worker=fixture_worker(LAUNCHER, spec),
+            temp_root=temp_root,
+        )
+
+tests\test_retrieval_runtime.py:447: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\earnings_transcripts\runtime\retrieval_runtime.py:375: in run_retrieval
+    return finish(result, usage, None, diagnostics)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:248: in finish
+    _remove_workdir(workdir) if exit_confirmed
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:402: in _remove_workdir
+    shutil.rmtree(workdir)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1362: in _safe_shutil_rmtree
+    _try_trash(abs_path, recursive=True)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1129: in _try_trash
+    _check_bulk_delete_guard(abs_path)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1005: in _check_bulk_delete_guard
+    _exit_bulk_guard_control(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+message = '[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\\\Temp\\\\s6a\\\\et-g05\\\\regress8\\\\test_single_operation_without_0\\\\rt\\\\et-retrieval-l47fng12"],"targetCount":1}'
+
+    def _exit_bulk_guard_control(message):
+        try:
+            sys.stderr.write(message)
+            if not message.endswith("\n"):
+                sys.stderr.write("\n")
+            sys.stderr.flush()
+        finally:
+>           raise SystemExit(1)
+E           SystemExit: 1
+
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:978: SystemExit
+---------------------------- Captured stderr call -----------------------------
+[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\Temp\\s6a\\et-g05\\regress8\\test_single_operation_without_0\\rt\\et-retrieval-l47fng12"],"targetCount":1}
+_______________ test_worker_crash_is_failure_with_unknown_usage _______________
+
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/regress8/test_worker_crash_is_failure_w0')
+
+    def test_worker_crash_is_failure_with_unknown_usage(tmp_path):
+        temp_root = tmp_path / "rt"
+        temp_root.mkdir()
+>       outcome = retrieval_runtime.run_retrieval(
+            "list",
+            list_params(),
+            remaining_seconds=10.0,
+            requests_left=4,
+            response_bytes_left=1024,
+            provider_settings=ENABLED_FOOL,
+            launch_worker=fixture_worker(LAUNCHER, fake_spec(build_failure="SystemExit:7")),
+            temp_root=temp_root,
+        )
+
+tests\test_retrieval_runtime.py:491: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\earnings_transcripts\runtime\retrieval_runtime.py:351: in run_retrieval
+    return finish(None, None, "worker_failure", child_diagnostics("worker_exit"))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:248: in finish
+    _remove_workdir(workdir) if exit_confirmed
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:402: in _remove_workdir
+    shutil.rmtree(workdir)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1362: in _safe_shutil_rmtree
+    _try_trash(abs_path, recursive=True)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1129: in _try_trash
+    _check_bulk_delete_guard(abs_path)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1005: in _check_bulk_delete_guard
+    _exit_bulk_guard_control(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+message = '[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\\\Temp\\\\s6a\\\\et-g05\\\\regress8\\\\test_worker_crash_is_failure_w0\\\\rt\\\\et-retrieval-h04w3451"],"targetCount":1}'
+
+    def _exit_bulk_guard_control(message):
+        try:
+            sys.stderr.write(message)
+            if not message.endswith("\n"):
+                sys.stderr.write("\n")
+            sys.stderr.flush()
+        finally:
+>           raise SystemExit(1)
+E           SystemExit: 1
+
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:978: SystemExit
+---------------------------- Captured stderr call -----------------------------
+[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\Temp\\s6a\\et-g05\\regress8\\test_worker_crash_is_failure_w0\\rt\\et-retrieval-h04w3451"],"targetCount":1}
+------------------------------ Captured log call ------------------------------
+ERROR    src.earnings_transcripts.runtime.retrieval_runtime:retrieval_runtime.py:124 retrieval worker failure stage=worker_exit detail=None exit_code=7 worker_phase=launcher stderr_type=SystemExit exception_trace=[{'type': 'SystemExit', 'relation': 'raised', 'frames': [{'file': 'worker.py', 'line': 203, 'function': 'run_worker'}, {'file': 'worker.py', 'line': 92, 'function': '_dispatch'}, {'file': 'transcript_discovery.py', 'line': 109, 'function': 'list_transcript_candidates'}, {'file': 'worker.py', 'line': 194, 'function': 'session_factory'}, {'file': 'worker_fixture.py', 'line': 34, 'function': 'open_fixture'}, {'file': 'test_retrieval_runtime.py', 'line': 160, 'function': 'build_fake_session'}]}]
+_______________ test_worker_exit_zero_without_result_is_failure _______________
+
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/regress8/test_worker_exit_zero_without_0')
+
+    def test_worker_exit_zero_without_result_is_failure(tmp_path):
+        temp_root = tmp_path / "rt"
+        temp_root.mkdir()
+>       outcome = retrieval_runtime.run_retrieval(
+            "list",
+            list_params(),
+            remaining_seconds=10.0,
+            requests_left=4,
+            response_bytes_left=1024,
+            provider_settings=ENABLED_FOOL,
+            launch_worker=fixture_worker(LAUNCHER, fake_spec(build_failure="SystemExit:0")),
+            temp_root=temp_root,
+        )
+
+tests\test_retrieval_runtime.py:511: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\earnings_transcripts\runtime\retrieval_runtime.py:369: in run_retrieval
+    return finish(result, usage, reason, diagnostics)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:248: in finish
+    _remove_workdir(workdir) if exit_confirmed
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:402: in _remove_workdir
+    shutil.rmtree(workdir)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1362: in _safe_shutil_rmtree
+    _try_trash(abs_path, recursive=True)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1129: in _try_trash
+    _check_bulk_delete_guard(abs_path)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1005: in _check_bulk_delete_guard
+    _exit_bulk_guard_control(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+message = '[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\\\Temp\\\\s6a\\\\et-g05\\\\regress8\\\\test_worker_exit_zero_without_0\\\\rt\\\\et-retrieval-p76snfjo"],"targetCount":1}'
+
+    def _exit_bulk_guard_control(message):
+        try:
+            sys.stderr.write(message)
+            if not message.endswith("\n"):
+                sys.stderr.write("\n")
+            sys.stderr.flush()
+        finally:
+>           raise SystemExit(1)
+E           SystemExit: 1
+
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:978: SystemExit
+---------------------------- Captured stderr call -----------------------------
+[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\Temp\\s6a\\et-g05\\regress8\\test_worker_exit_zero_without_0\\rt\\et-retrieval-p76snfjo"],"targetCount":1}
+------------------------------ Captured log call ------------------------------
+ERROR    src.earnings_transcripts.runtime.retrieval_runtime:retrieval_runtime.py:124 retrieval worker failure stage=result_load detail=None exit_code=0 worker_phase=launcher stderr_type=SystemExit exception_trace=[{'type': 'SystemExit', 'relation': 'raised', 'frames': [{'file': 'worker.py', 'line': 203, 'function': 'run_worker'}, {'file': 'worker.py', 'line': 92, 'function': '_dispatch'}, {'file': 'transcript_discovery.py', 'line': 109, 'function': 'list_transcript_candidates'}, {'file': 'worker.py', 'line': 194, 'function': 'session_factory'}, {'file': 'worker_fixture.py', 'line': 34, 'function': 'open_fixture'}, {'file': 'test_retrieval_runtime.py', 'line': 160, 'function': 'build_fake_session'}]}]
+____________ test_worker_result_corrupted_at_exit_is_not_accepted _____________
+
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/regress8/test_worker_result_corrupted_a0')
+
+    def test_worker_result_corrupted_at_exit_is_not_accepted(tmp_path):
+        temp_root = tmp_path / "rt"
+        temp_root.mkdir()
+        spec = fake_spec(
+            {QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q2_URL))},
+            calls_file=tmp_path / "calls.jsonl",
+            corrupt_result_at_exit="garbage",
+        )
+>       outcome = retrieval_runtime.run_retrieval(
+            "list",
+            list_params(),
+            remaining_seconds=10.0,
+            requests_left=4,
+            response_bytes_left=1024,
+            provider_settings=ENABLED_FOOL,
+            launch_worker=fixture_worker(LAUNCHER, spec),
+            temp_root=temp_root,
+        )
+
+tests\test_retrieval_runtime.py:536: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\earnings_transcripts\runtime\retrieval_runtime.py:369: in run_retrieval
+    return finish(result, usage, reason, diagnostics)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:248: in finish
+    _remove_workdir(workdir) if exit_confirmed
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:402: in _remove_workdir
+    shutil.rmtree(workdir)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1362: in _safe_shutil_rmtree
+    _try_trash(abs_path, recursive=True)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1129: in _try_trash
+    _check_bulk_delete_guard(abs_path)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1005: in _check_bulk_delete_guard
+    _exit_bulk_guard_control(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+message = '[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\\\Temp\\\\s6a\\\\et-g05\\\\regress8\\\\test_worker_result_corrupted_a0\\\\rt\\\\et-retrieval-vyor9sz9"],"targetCount":1}'
+
+    def _exit_bulk_guard_control(message):
+        try:
+            sys.stderr.write(message)
+            if not message.endswith("\n"):
+                sys.stderr.write("\n")
+            sys.stderr.flush()
+        finally:
+>           raise SystemExit(1)
+E           SystemExit: 1
+
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:978: SystemExit
+---------------------------- Captured stderr call -----------------------------
+[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\Temp\\s6a\\et-g05\\regress8\\test_worker_result_corrupted_a0\\rt\\et-retrieval-vyor9sz9"],"targetCount":1}
+___________ test_supervisor_has_no_fixed_result_representation_cap ____________
+
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/regress8/test_supervisor_has_no_fixed_r0')
+
+    def test_supervisor_has_no_fixed_result_representation_cap(tmp_path):
+        """The read bound is the protocol's derived limit, not a module constant.
+    
+        ET-02: the old fixed constant (146 MiB) was consulted by the worker instead
+        of the operation's own quota. The supervisor must not keep a second cap and
+        the protocol must scale with the explicit request/budget.
+        """
+        assert not hasattr(retrieval_runtime, "MAX_RESULT_BYTES")
+        assert retrieval_runtime.WORKER_PROTOCOL == retrieval_protocol.WORKER_PROTOCOL
+        small = retrieval_protocol.result_transfer_limit(
+            {"max_response_bytes": 1_000, "max_body_bytes": 1_000}, 1_000
+        )
+        large = retrieval_protocol.result_transfer_limit(
+            {"max_response_bytes": 50_000_000, "max_body_bytes": 1_000}, 50_000_000
+        )
+        assert small < large
+    
+        temp_root = tmp_path / "rt"
+        temp_root.mkdir()
+        spec = fake_spec(
+            {QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q2_URL))},
+            calls_file=tmp_path / "calls.jsonl",
+        )
+>       outcome = retrieval_runtime.run_retrieval(
+            "list",
+            list_params(),
+            remaining_seconds=10.0,
+            requests_left=4,
+            response_bytes_left=1024,
+            provider_settings=ENABLED_FOOL,
+            launch_worker=fixture_worker(LAUNCHER, spec),
+            temp_root=temp_root,
+        )
+
+tests\test_retrieval_runtime.py:575: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\earnings_transcripts\runtime\retrieval_runtime.py:375: in run_retrieval
+    return finish(result, usage, None, diagnostics)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:248: in finish
+    _remove_workdir(workdir) if exit_confirmed
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+src\earnings_transcripts\runtime\retrieval_runtime.py:402: in _remove_workdir
+    shutil.rmtree(workdir)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1362: in _safe_shutil_rmtree
+    _try_trash(abs_path, recursive=True)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1129: in _try_trash
+    _check_bulk_delete_guard(abs_path)
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:1005: in _check_bulk_delete_guard
+    _exit_bulk_guard_control(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+message = '[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\\\Temp\\\\s6a\\\\et-g05\\\\regress8\\\\test_supervisor_has_no_fixed_r0\\\\rt\\\\et-retrieval-noesmml2"],"targetCount":1}'
+
+    def _exit_bulk_guard_control(message):
+        try:
+            sys.stderr.write(message)
+            if not message.endswith("\n"):
+                sys.stderr.write("\n")
+            sys.stderr.flush()
+        finally:
+>           raise SystemExit(1)
+E           SystemExit: 1
+
+C:\Users\郑曾波\AppData\Local\Programs\WorkBuddyAI\resources\app.asar.unpacked\cli\vendor\sandbox-center-runtime-kit\shim\sitecustomize.py:978: SystemExit
+---------------------------- Captured stderr call -----------------------------
+[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":51,"threshold":50,"scope":"turn","targets":["C:\\Temp\\s6a\\et-g05\\regress8\\test_supervisor_has_no_fixed_r0\\rt\\et-retrieval-noesmml2"],"targetCount":1}
+________________ test_fetch_preflight_is_provider_import_free _________________
+
+    def test_fetch_preflight_is_provider_import_free():
+        """A rejected fetch is decided in the parent without provider/HTTP code."""
+>       result = _run_script(
+            """
+            import io; import json; import sys
+            sys.path.insert(0, __ROOT__)
+    
+            BLOCKED = ("transcript_api", "transcript_extraction", "requests", "bs4")
+    
+            class Blocker:
+                def find_spec(self, name, path=None, target=None):
+                    if owned_module_name(name) in BLOCKED:
+                        raise ImportError("provider module blocked: " + name)
+                    return None
+    
+            sys.meta_path.insert(0, Blocker())
+    
+            from src.earnings_transcripts.cli import tool_cli as transcript_tool
+    
+            request = {
+                "schema_version": "earnings-transcript-request/1",
+                "request_id": "iso-preflight-1",
+                "ticker": "MSFT",
+                "exchange": "HKEX",
+                "fiscal_year": 2026,
+                "fiscal_quarter": 3,
+                "as_of_date": "2026-07-30",
+                "provider": "fmp",
+                "download_authorized": True,
+                "timeout_seconds": 10,
+                "max_body_bytes": 1000000,
+            }
+            sys.stdin = io.StringIO(json.dumps(request))
+            out = io.StringIO()
+            sys.stdout = out
+            rc = transcript_tool.main(["--request-stdin"])
+            sys.__stdout__.write(json.dumps({
+                "rc": rc,
+                "result": json.loads(out.getvalue()),
+                "blocked_loaded": [n for n in BLOCKED if n in {owned_module_name(name) for name in sys.modules}],
+            }) + "\\n")
+            """
+        )
+
+tests\test_runtime_contract_isolation.py:451: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_runtime_contract_isolation.py:33: in _run_script
+    return subprocess.run(
+C:\Miniconda\Lib\subprocess.py:556: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Miniconda\Lib\subprocess.py:1222: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <Popen: returncode: 1 args: ['C:\\Miniconda\\python.exe', '-B', '-c', 'def o...>
+input = None, endtime = 357962.4315202, orig_timeout = 120
+
+    def _communicate(self, input, endtime, orig_timeout):
+        # Start reader threads feeding into a list hanging off of this
+        # object, unless they've already been started.
+        if self.stdout and not hasattr(self, "_stdout_buff"):
+            self._stdout_buff = []
+            self.stdout_thread = \
+                    threading.Thread(target=self._readerthread,
+                                     args=(self.stdout, self._stdout_buff))
+            self.stdout_thread.daemon = True
+            self.stdout_thread.start()
+        if self.stderr and not hasattr(self, "_stderr_buff"):
+            self._stderr_buff = []
+            self.stderr_thread = \
+                    threading.Thread(target=self._readerthread,
+                                     args=(self.stderr, self._stderr_buff))
+            self.stderr_thread.daemon = True
+            self.stderr_thread.start()
+    
+        if self.stdin:
+            self._stdin_write(input)
+    
+        # Wait for the reader threads, or time out.  If we time out, the
+        # threads remain reading and the fds left open in case the user
+        # calls communicate again.
+        if self.stdout is not None:
+            self.stdout_thread.join(self._remaining_time(endtime))
+            if self.stdout_thread.is_alive():
+>               raise TimeoutExpired(self.args, orig_timeout)
+E               subprocess.TimeoutExpired: Command '['C:\\Miniconda\\python.exe', '-B', '-c', 'def owned_module_name(name):\n    leaf = name.rsplit(\'.\', 1)[-1]\n    return {\'translation_eval_cli\': \'eval_translation\', \'feedback_cli\': \'feedback_control\', \'interleave_cli\': \'make_interleaved\', \'reader_cli\': \'reader\', \'worker\': \'retrieval_worker\', \'scraper_cli\': \'scraper\', \'audit_cli\': \'transcript_audit\', \'tool_cli\': \'transcript_tool\', \'translate_cli\': \'translate\'}.get(leaf, leaf)\n\nimport io; import json; import sys\nsys.path.insert(0, "C:\\\\Temp\\\\s6a\\\\et-r08")\n\nBLOCKED = ("transcript_api", "transcript_extraction", "requests", "bs4")\n\nclass Blocker:\n    def find_spec(self, name, path=None, target=None):\n        if owned_module_name(name) in BLOCKED:\n            raise ImportError("provider module blocked: " + name)\n        return None\n\nsys.meta_path.insert(0, Blocker())\n\nfrom src.earnings_transcripts.cli import tool_cli as transcript_tool\n\nrequest = {\n    "schema_version": "earnings-transcript-request/1",\n    "request_id": "iso-preflight-1",\n    "ticker": "MSFT",\n    "exchange": "HKEX",\n    "fiscal_year": 2026,\n    "fiscal_quarter": 3,\n    "as_of_date": "2026-07-30",\n    "provider": "fmp",\n    "download_authorized": True,\n    "timeout_seconds": 10,\n    "max_body_bytes": 1000000,\n}\nsys.stdin = io.StringIO(json.dumps(request))\nout = io.StringIO()\nsys.stdout = out\nrc = transcript_tool.main(["--request-stdin"])\nsys.__stdout__.write(json.dumps({\n    "rc": rc,\n    "result": json.loads(out.getvalue()),\n    "blocked_loaded": [n for n in BLOCKED if n in {owned_module_name(name) for name in sys.modules}],\n}) + "\\n")\n']' timed out after 120 seconds
+
+C:\Miniconda\Lib\subprocess.py:1646: TimeoutExpired
+=========================== short test summary info ===========================
+FAILED tests/test_retrieval_runtime.py::test_single_operation_without_batch_limits_still_reports_usage
+FAILED tests/test_retrieval_runtime.py::test_worker_crash_is_failure_with_unknown_usage
+FAILED tests/test_retrieval_runtime.py::test_worker_exit_zero_without_result_is_failure
+FAILED tests/test_retrieval_runtime.py::test_worker_result_corrupted_at_exit_is_not_accepted
+FAILED tests/test_retrieval_runtime.py::test_supervisor_has_no_fixed_result_representation_cap
+FAILED tests/test_runtime_contract_isolation.py::test_fetch_preflight_is_provider_import_free
+6 failed, 80 passed in 351.86s (0:05:51)

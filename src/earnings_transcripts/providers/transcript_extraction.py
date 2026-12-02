@@ -39,6 +39,13 @@ from ..storage import legacy_projection_comparison
 EXTRACTION_VERSION_LEGACY = "motley-fool-main-text/1"
 EXTRACTION_VERSION = "motley-fool-main-text/2"
 MIN_CONTENT_CHARS = 200
+# ET-G05: a short but non-empty body is a valid transcript update; below this
+# threshold the result carries ``short_transcript_warning`` instead of failing.
+DIAG_SHORT_BODY = "short_transcript_warning"
+# ET-G05 fallback chain when ``<main>`` is absent:
+# ``<main>`` → ``<article>`` → largest readable body region.
+DIAG_FALLBACK_ARTICLE = "extraction_fallback_article"
+DIAG_FALLBACK_LARGEST_BLOCK = "extraction_fallback_largest_block"
 # Frozen ``motley-fool-main-text/1`` per-paragraph rule: the legacy
 # projection drops a block whose collapsed text is shorter than 5 chars.
 LEGACY_MIN_PARAGRAPH_CHARS = 5
@@ -79,8 +86,18 @@ _V2_OWNERS = _BLOCK_TAGS | frozenset({
 # count, so a lone ``<`` in trailing text stays a text character.
 _MARKUP_PREFIX_RE = re.compile(r"<[a-zA-Z/?!]")
 
+# Recognize sign-in copy only inside an observed credential form component.
+# A business paragraph that mentions subscriptions or login is ordinary text.
+_CREDENTIAL_PROMPT_RE = re.compile(
+    r"^(?:this (?:article|content|material) is unavailable[.!]\s*)?"
+    r"(?:(?:please|you must)\s+)?"
+    r"(?:(?:log|sign)[ -]?in(?=$|[.!?]|\s+(?:to|before|with|for|and|below)\b)"
+    r"|visit (?:your )?account\b|access your account\b)",
+    re.IGNORECASE,
+)
+
 _NON_CONTENT_TAGS = frozenset({
-    "script", "style", "noscript", "template", "svg", "iframe", "object",
+    "head", "script", "style", "noscript", "template", "svg", "iframe", "object",
     "embed", "form", "button", "input", "select", "textarea",
     "nav", "aside", "footer", "figcaption",
 })
@@ -165,21 +182,104 @@ def _metadata_marks_ui(tag: Tag) -> bool:
     return False
 
 
-def _is_droppable(tag: Tag) -> bool:
-    if tag.name in _NON_CONTENT_TAGS:
-        return True
+def _is_hidden(tag: Tag) -> bool:
     if tag.has_attr("hidden"):
         return True
     aria_hidden = tag.get("aria-hidden")
     if isinstance(aria_hidden, str) and aria_hidden.strip().lower() == "true":
         return True
     style = tag.get("style")
-    if isinstance(style, str) and _HIDDEN_STYLE_RE.search(style):
+    return isinstance(style, str) and _HIDDEN_STYLE_RE.search(style) is not None
+
+
+def _is_droppable(tag: Tag) -> bool:
+    if tag.name in _NON_CONTENT_TAGS or _is_hidden(tag):
         return True
     role = tag.get("role")
     if isinstance(role, str) and set(role.lower().split()) & _ROLE_TOKENS:
         return True
     return _metadata_marks_ui(tag)
+
+
+class _DocumentVisibility:
+    def __init__(self) -> None:
+        self._drops: dict[int, bool] = {}
+        self._exposed: dict[int, bool] = {}
+
+    def drops(self, tag: Tag) -> bool:
+        if not tag.attrs and tag.name not in _NON_CONTENT_TAGS:
+            return False
+        token = id(tag)
+        if token not in self._drops:
+            self._drops[token] = _is_droppable(tag)
+        return self._drops[token]
+
+    def exposed(self, tag: Tag) -> bool:
+        missing = []
+        current = tag
+        exposed = True
+        while isinstance(current, Tag):
+            token = id(current)
+            if token in self._exposed:
+                exposed = self._exposed[token]
+                break
+            missing.append(token)
+            if self.drops(current):
+                exposed = False
+                break
+            current = current.parent
+        self._exposed.update(dict.fromkeys(missing, exposed))
+        return exposed
+
+
+def _readable_roots(
+    soup: BeautifulSoup, visibility: _DocumentVisibility, title_ancestors: set[int],
+) -> list[tuple[Tag, str | None]]:
+    roots: list[tuple[Tag, str | None]] = []
+    for name, diagnostic in (("main", None), ("article", DIAG_FALLBACK_ARTICLE)):
+        candidates = [tag for tag in soup.find_all(name) if visibility.exposed(tag)]
+        if name == "article":
+            candidates.sort(key=lambda tag: id(tag) not in title_ancestors)
+        roots.extend((tag, diagnostic) for tag in candidates)
+    if not roots:
+        # The whole body is the maximum exposed fallback. One projection
+        # keeps sibling runs and avoids ranking overlapping raw subtrees.
+        roots.append((soup.body or soup, DIAG_FALLBACK_LARGEST_BLOCK))
+    return roots
+
+
+def _credential_copy(soup: BeautifulSoup, visibility: _DocumentVisibility) -> set[int]:
+    excluded: set[int] = set()
+    forms: dict[int, Tag] = {}
+    for field in soup.find_all("input"):
+        kind = field.get("type")
+        if not isinstance(kind, str) or kind.casefold() != "password" or _is_hidden(field):
+            continue
+        for parent in field.parents:
+            if _is_hidden(parent):
+                break
+            if parent.name == "form":
+                forms[id(parent)] = parent
+                break
+    for form in forms.values():
+        panel = form.parent
+        if not isinstance(panel, Tag) or not visibility.exposed(panel):
+            continue
+        linked = set()
+        for name in ("aria-labelledby", "aria-describedby"):
+            value = form.get(name)
+            if isinstance(value, str):
+                linked.update(value.split())
+        for child in panel.children:
+            if not isinstance(child, Tag) or child is form:
+                continue
+            if isinstance(child.get("id"), str) and child.get("id") in linked:
+                excluded.add(id(child))
+            elif child.name in {"p", "h1", "h2", "h3", "label"}:
+                text = " ".join(child.stripped_strings)
+                if _CREDENTIAL_PROMPT_RE.match(text):
+                    excluded.add(id(child))
+    return excluded
 
 
 def _collect_runs(
@@ -188,6 +288,8 @@ def _collect_runs(
     dropped: bool,
     runs: list[tuple[int, Tag, str]],
     state: dict[str, bool],
+    visibility: _DocumentVisibility,
+    excluded: set[int] | None = None,
 ) -> None:
     # Iterator frames use O(depth) storage and never recurse on the Python
     # call stack. Dropped subtrees are pruned rather than repeatedly visited.
@@ -208,7 +310,7 @@ def _collect_runs(
             if piece:
                 runs.append((id(current_owner), current_owner, piece))
         elif isinstance(child, Tag):
-            if current_dropped or _is_droppable(child):
+            if current_dropped or (excluded and id(child) in excluded) or visibility.drops(child):
                 if child.name in _V2_OWNERS or child.find(list(_BLOCK_TAGS)) is not None:
                     state[DIAG_DROPPED_CONTAINER] = True
                 continue
@@ -279,27 +381,54 @@ def extract(page: bytes) -> ExtractionResult:
     if _ends_in_unfinished_markup(page):
         raise ExtractionError("truncated_markup")
     soup = BeautifulSoup(page, "html.parser")
-    title_node = soup.find("h1")
-    title_runs: list[tuple[int, Tag, str]] = []
-    if title_node is not None:
-        _collect_runs(title_node, title_node, _is_droppable(title_node), title_runs, {})
-    title = " ".join(_paragraphs(title_runs))
-    main = soup.find("main")
-    if main is None:
-        raise ExtractionError("missing_main")
-
-    runs: list[tuple[int, Tag, str]] = []
-    state: dict[str, bool] = {}
-    _collect_runs(main, main, _is_droppable(main), runs, state)
-    paragraphs = _paragraphs(runs)
-    body = "\n\n".join(paragraphs).strip()
-
-    if not title:
+    visibility = _DocumentVisibility()
+    chrome = _credential_copy(soup, visibility)
+    headings: list[tuple[Tag, str]] = []
+    region_titles: dict[int, str] = {}
+    for heading in soup.find_all("h1"):
+        if id(heading) in chrome or not visibility.exposed(heading):
+            continue
+        runs: list[tuple[int, Tag, str]] = []
+        _collect_runs(heading, heading, False, runs, {}, visibility, chrome)
+        value = " ".join(_paragraphs(runs))
+        if value:
+            headings.append((heading, value))
+            for parent in heading.parents:
+                if parent.name in {"main", "article"}:
+                    region_titles.setdefault(id(parent), value)
+    if not headings:
         raise ExtractionError("missing_title")
-    if len(body) < MIN_CONTENT_CHARS:
+
+    # A scoped article may supply its own title, while a document title
+    # outside the main region still applies to that region's body headings.
+    first_heading, document_title = headings[0]
+    title_by_owner = {id(heading): value for heading, value in headings}
+    layout_header = first_heading.find_parent("header")
+    for region, fallback_diagnostic in _readable_roots(soup, visibility, set(region_titles)):
+        runs = []
+        state: dict[str, bool] = {}
+        _collect_runs(region, region, not visibility.exposed(region), runs, state, visibility, chrome)
+        leading_owner = next((token for token, _, text in runs if text.strip()), None)
+        title = document_title
+        # A title at the beginning of a semantic article or main can
+        # displace a site header. A standalone document heading still
+        # owns the title over a distinct speaker heading inside main.
+        if (fallback_diagnostic == DIAG_FALLBACK_ARTICLE
+                or region.name == "main" and layout_header is not None):
+            title = title_by_owner.get(leading_owner, title)
+        title_ids = {token for token, value in title_by_owner.items() if value == title}
+        paragraphs = _paragraphs([run for run in runs if run[0] not in title_ids])
+        body = "\n\n".join(paragraphs).strip()
+        if body:
+            break
+    else:
         raise ExtractionError("empty_body")
 
     diagnostics: list[str] = []
+    if fallback_diagnostic is not None:
+        state[fallback_diagnostic] = True
+    if len(body) < MIN_CONTENT_CHARS:
+        state[DIAG_SHORT_BODY] = True
     for text in paragraphs:
         if len(text) < 5:
             state[DIAG_KEPT_SHORT] = True
