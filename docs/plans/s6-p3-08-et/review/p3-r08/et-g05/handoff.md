@@ -6,7 +6,7 @@
 |---|---|
 | 门禁 ID | `ET-G05`（RELAX；台账：company-wiki `docs/plans/ecosystem-quality-audit-2026-11-27/p3-runtime-gate-relaxation.md` §M03） |
 | 旧版（冻结源码）SHA | `f4edcb854e8fddba15ece1eeb6cf050a1a0d7dd7`（branch `codex/s6-p3-r08-et-remediation` 基线，工作树 `C:/Temp/s6a/et-r08`） |
-| 候选提交 | 见 git log（本文件所在提交）；改动 8 文件 + 新测试 1 文件 + 证据 4 件 |
+| 候选提交 | `7b68f0dbce22d409cc2d2321a6aa8fb8d19d7bc8`（实现+测试+证据+PWF 回填）、`96039d7d2e7532e12b72c187a2b3231cf6ae351b`（handoff 临时根注记）；核对回执复核提交见 git log 后续行 |
 | 所属整卡 | `p3-r08-et-remediation.md`（P3-R08），本 harness 独占 ET-G05 |
 | 独审 | **未做** —— 由另一位 agent 从冻结提交自行复跑（见文末"独审清单"），修复其发现后方可交接通过 |
 | 分支 / PR | `codex/s6-p3-r08-et-remediation`（候选推入，无独立 PR；由 ROOT 签收协调合并） |
@@ -33,23 +33,23 @@
 
 ## RED / GREEN 记录
 
-RED（基线 `f4edcb854`，12 failed / 1 passed；唯一通过的是反例守卫 `test_extraction_failure_maps_to_old_provider_error_contract`）：
+RED（纯基线 `f4edcb854` 对照树复跑、与提交的最终版测试文件逐字节一致，12 failed / 1 passed；唯一通过的是反例守卫 `test_extraction_failure_maps_to_old_provider_error_contract`）：
 
 ```
-python -B -m pytest -q tests/test_s6_short_archival_transcripts.py --basetemp=C:/Temp/s6a/et-g05/red2 -p no:cacheprovider
-→ 12 failed, 1 passed in 3.51s   （原始输出：red_run.txt）
+python -B -m pytest -q tests/test_s6_short_archival_transcripts.py --basetemp=C:/Temp/s6a/et-g05/red3 -p no:cacheprovider
+→ 12 failed, 1 passed in 7.91s   （原始输出：red_run.txt）
 ```
 
 三个旧版误拒**分别**冻结（未串成一个失败）：
 1. 缺 main：`test_readable_region_fallback_preserves_sibling_blocks` / `test_article_wrapped_1999q4_page_extracts`（旧 `missing_main`）；
-2. 短正文：`test_short_nonempty_main_body_extracts_with_warning`（旧 `empty_body`，非空 138 字）；
+2. 短正文：`test_short_nonempty_main_body_extracts_with_warning`（旧 `empty_body`；正文恰好 150 字，模块级 `assert len(...) == 150` 钉定）；
 3. 期次不识别：`test_parse_periods_accepts_archival_years` / `test_parse_quarter_label_accepts_archival_and_compact_forms` / `test_archival_original_with_receipt_verifies_and_stays_readonly`（旧 `ValueError`/`None`）+ 两个批量入口 RED。
 
-GREEN（实现后，17 passed）：
+GREEN（实现后，卡片规定两文件联跑，17 passed）：
 
 ```
-python -B -m pytest -q tests/test_s6_short_archival_transcripts.py tests/test_du7_extraction_e2e.py --basetemp=C:/Temp/s6a/et-g05/green5 -p no:cacheprovider
-→ 17 passed in 50.29s   （原始输出：green_run.txt）
+python -B -m pytest -q tests/test_s6_short_archival_transcripts.py tests/test_du7_extraction_e2e.py --basetemp=C:/Temp/s6a/et-g05/green6 -p no:cacheprovider
+→ 17 passed in 77.68s   （原始输出：green_run.txt）
 ```
 
 ## 广谱回归（既有接口未破坏）
@@ -94,12 +94,12 @@ ACCEPTANCE: PASS
 
 ## 验收观察量核对（卡片第 4 条）
 
-- 从公开入口读回公司（ACME）、期次（1999-Q4）、完整原语言正文（138 字节逐字一致）、短文诊断（`short_transcript_warning`）✅（tool 入口测试 + 安装包驱动）
+- 从公开入口读回公司（ACME / 批量原件头部 `Company: Acme (亚克力)`）、期次（1999-Q4）、完整原语言正文（**恰好 150 字**逐字一致，卡片要求的"150 字原文"）、短文诊断（`short_transcript_warning`）✅（tool 入口测试 + 安装包驱动 + 批量 e2e）
 - 反例：导航/登录壳（body 回退 + 节点过滤后为空 → `empty_body`/`provider_error`）、损坏 HTML（`truncated_markup`）、无正文（`empty_body`）均不变成电话会 ✅
 - 既有免费/付费恢复接口：免费复用（du7 e2e reuse、1999Q4 重跑不重采）、付费恢复接口（预算套件、错误契约测试）原作业 ✅
 - 日期/期次冲突原始证据：头部 `Quarter: Q3 2026` vs 期望 `Q4 1999` → `output_conflict/period_mismatch`，原件字节级原样、无收据附着；收据侧 2026 vs 1999 同样 `period_mismatch` 且 `verify_stored_original` 只读 ✅
 - 复用旧正常文本并检查字节：重跑 `--periods 1999Q4` → 仅 listing 一次，正文 URL 不重采，原件与收据字节不变 ✅
-- 复验处理完自己的临时根：全部 pytest basetemp 位于本卡专用隔离根 `C:/Temp/s6a/et-g05/`。≤50 文件的根（red1/red2、green1-3、regress2c、regress5a）已删除；其余根（green4/5、regress1、regress2a/b/d/e、regress4c、regress5b、regress6-11、regress9-base）因宿主安全钩子对 ≥50 文件批量删除的强制确认（`[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`）无法由本 harness 删除，**保留待 ROOT 以带确认方式整体清理**（同根下保留 `venv/`、`public_entry_driver.py`、回归日志与 `baseline-tree/`（冻结基线对照树，git worktree 挂在主仓名下，独审可直接复用））。et-r08 工作树内无残留（`git status` 仅含本卡已提交内容）。
+- 复验处理完自己的临时根：全部 pytest basetemp 位于本卡专用隔离根 `C:/Temp/s6a/et-g05/`。≤50 文件的根（red1/red2、green1-3、regress2c、regress5a）已删除；其余根（red3、green4/5/6、regress1、regress2a/b/d/e、regress4c、regress5b、regress6-11、regress9-base）因宿主安全钩子对 ≥50 文件批量删除的强制确认（`[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`）无法由本 harness 删除，**保留待 ROOT 以带确认方式整体清理**（同根下保留 `venv/`、`public_entry_driver.py`、各 `*.log` 回归日志与 `baseline-tree/`（冻结基线对照树，git worktree 挂在主仓名下、工作区已还原干净，独审可直接复用））。et-r08 工作树内无残留（`git status` 仅含本卡已提交内容）。
 
 ## 边界与移交注意
 

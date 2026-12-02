@@ -95,3 +95,10 @@
 - The true CLI dispatch accepts an offline test session factory. A fake FMP 200 traverses stdin JSON → CLI → API → fake HTTP → stdout `/2` JSON using only a fake key. Tests assert one exact call, both hashes/raw base64, no translation initialization, and no extra files. Other tests cover disabled provider zero HTTP, wrong candidate/period/host, redirect, timeout, response/body byte caps, deterministic content identity, malformed JSON, and exit codes.
 - Generated `tests/golden/manifest.json` plus positive/negative `/2` fixtures with fixed `retrieved_at=2026-09-29T12:00:00Z`; generator `--check` and test compare exact CLI bytes. FMP's 26-key `/2` and CWP's current 24-key exact consumer remain incompatible pending cross-repository contract decision.
 - Focused ET API/translation tests: **41 passed**. Full offline suite: **118 passed, 2 deselected** (the prior credential-dependent automatic LLM test and Google translation test). Unique ET test roots were checked nonexistent before use and restored nonexistent in `finally`; production transcript/config/cache files were untouched. No real provider was contacted.
+
+## Session: P3-R08 ET-G05 短电话会与归档期次（2026-12-02）
+
+- 本会话进度与状态已按本文件头部指引写入 `task_plan.md`（2026-12-02 段）；完整交接与证据在
+  `docs/plans/s6-p3-08-et/review/p3-r08/et-g05/handoff.md`（RED/GREEN、回归日志、公开入口驱动）。
+- 候选提交 `7b68f0dbce22d409cc2d2321a6aa8fb8d19d7bc8`、`96039d7d2e7532e12b72c187a2b3231cf6ae351b`
+  已推 `origin/codex/s6-p3-r08-et-remediation`；未入主线，待 ROOT 签收与独审。

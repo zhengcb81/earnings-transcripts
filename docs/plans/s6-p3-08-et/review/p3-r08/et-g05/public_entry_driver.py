@@ -23,7 +23,8 @@ Q4_1999_URL = (
 )
 SHORT_BODY_TEXT = (
     "Operator: Good afternoon. Acme closed fiscal 1999 with record fourth "
-    "quarter revenue, and management previewed the year 2000 rollout plan."
+    "quarter revenue, and management previewed the year 2000 rollout plan "
+    "to analysts."
 )
 SHORT_ARTICLE_PAGE = (
     "<html><head><meta charset='utf-8'></head><body>"

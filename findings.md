@@ -92,3 +92,12 @@
 - The ET tool's default runtime configuration now disables Motley Fool in all three provider entrypoints before constructing an HTTP session. The old scraper remains a separate legacy command with its translation opt-out flags.
 - FMP key absence yields `unavailable/provider_credentials_missing`; fake HTTP 402 yields `unavailable/provider_entitlement_required`; fake HTTP 429 yields `rate_limited/provider_http_429`. Real FMP access/retention remains unverified. No real provider call was made in this execution.
 - `provider_payload_sha256` hashes the original FMP JSON or Motley HTML response bytes; `canonical_content_sha256` and `content_bytes` describe extracted untranslated UTF-8 text. There is no original payload length field in `/2`. The stable producer files under `tests/golden/` are emitted by the real CLI serializer using fake HTTP and a fixed test clock, not hand-written success JSON.
+
+## 2026-12-02 — ET-G05 短正文、提取回退链与归档期次放宽
+
+- 短正文（`<200` 字）是合法电话会更新：旧实现 `MIN_CONTENT_CHARS=200` 把非空短原文误拒为 `empty_body`。新实现非空即成功并返回具名 `short_transcript_warning` 诊断；200 的语义降级为冻结 v1 兼容投影阈值 + 短文警告阈值。旧 v1 兼容投影对短正文必然失败，结果如实报 `motley-fool-main-text/2`。
+- 提取根回退链 `<main>`→`<article>`→最大可读正文区（`_largest_readable_region`，文本量最大、文档序平局）。回退区内摘除 h1 页壳标题：登录/导航壳去掉被过滤容器后只剩标题，落到 `empty_body`，不会变成电话会；损坏 HTML 仍 `truncated_markup` fail-closed。
+- 归档期次年份 `20\d{2}` 写死是三处同族漂移：`parse_quarter_label`（含收据绑定与 `verify_stored_original`）、批量 `--periods` 解析、fool slug 期次识别。三处一起放宽到 `(?:19|20)\d{2}` + `1999Q4` 紧凑式，`1999Q4` 才能从公开入口端到端落盘并携带 `fiscal_year=1999` 收据。台账 ET-G05 只点名前两处文件，第三处在 handoff 中如实标注。
+- fetched 结果新增可选 `extraction_diagnostics`（仅诊断非空时出现）。`tests/golden` 的 v1 兼容页面诊断为空，金样字节不变。
+- `cli/audit_cli.py:74` 文件名年份正则仍限 `20\d{2}`：1999 原件经审计 CLI 反解会失配，属审计线遗留，未在本卡范围内改动。
+- 环境观察：宿主沙箱对 ≥50 文件批量删除强制确认，pip wheel 构建（setuptools 清 build/lib）因此失败；子进程密集测试套件有调度 flake（纯基线树同签名复现，失败用例单独复跑即过）；`p3-win-private-tree-v2.ps1` 需 pwsh.exe（PS7），本机仅 PS 5.1。交接：`docs/plans/s6-p3-08-et/review/p3-r08/et-g05/handoff.md`。

@@ -6,10 +6,10 @@ _____________ test_short_nonempty_main_body_extracts_with_warning _____________
 >       result = transcript_extraction.extract(SHORT_MAIN_PAGE)
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-tests\test_s6_short_archival_transcripts.py:127: 
+tests\test_s6_short_archival_transcripts.py:131: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-page = b"<html><head><meta charset='utf-8'></head><body><h1>ACME Q4 1999 Earnings Call</h1><main><p>Operator: Good afternoon....1999 with record fourth quarter revenue, and management previewed the year 2000 rollout plan.</p></main></body></html>"
+page = b"<html><head><meta charset='utf-8'></head><body><h1>ACME Q4 1999 Earnings Call</h1><main><p>Operator: Good afternoon....cord fourth quarter revenue, and management previewed the year 2000 rollout plan to analysts.</p></main></body></html>"
 
     def extract(page: bytes) -> ExtractionResult:
         if _ends_in_unfinished_markup(page):
@@ -44,10 +44,10 @@ __________________ test_article_wrapped_1999q4_page_extracts __________________
 >       result = transcript_extraction.extract(SHORT_ARTICLE_PAGE)
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-tests\test_s6_short_archival_transcripts.py:138: 
+tests\test_s6_short_archival_transcripts.py:142: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-page = b"<html><head><meta charset='utf-8'></head><body><h1>ACME Q4 1999 Earnings Call</h1><article><p>Operator: Good afterno...9 with record fourth quarter revenue, and management previewed the year 2000 rollout plan.</p></article></body></html>"
+page = b"<html><head><meta charset='utf-8'></head><body><h1>ACME Q4 1999 Earnings Call</h1><article><p>Operator: Good afterno...d fourth quarter revenue, and management previewed the year 2000 rollout plan to analysts.</p></article></body></html>"
 
     def extract(page: bytes) -> ExtractionResult:
         if _ends_in_unfinished_markup(page):
@@ -73,7 +73,7 @@ ___________ test_readable_region_fallback_preserves_sibling_blocks ____________
 >       result = transcript_extraction.extract(_page("missing_main"))
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-tests\test_s6_short_archival_transcripts.py:149: 
+tests\test_s6_short_archival_transcripts.py:153: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 page = b'<html><body><h1>ACME Q2 2026 Earnings Call</h1>\r\n<p>Operator: Good afternoon, and welcome to the ACME second quart... rollout, customer qualification, capacity expansion and overseas launch schedule in detail.</p>\r\n</body></html>\r\n'
@@ -109,14 +109,14 @@ E
 E         - empty_body
 E         + missing_main
 
-tests\test_s6_short_archival_transcripts.py:163: AssertionError
+tests\test_s6_short_archival_transcripts.py:167: AssertionError
 __________________ test_parse_periods_accepts_archival_years __________________
 
     def test_parse_periods_accepts_archival_years():
 >       assert parse_periods("1999Q4") == [(1999, 4)]
                ^^^^^^^^^^^^^^^^^^^^^^^
 
-tests\test_s6_short_archival_transcripts.py:174: 
+tests\test_s6_short_archival_transcripts.py:178: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 raw = '1999Q4'
@@ -139,10 +139,10 @@ _________ test_parse_quarter_label_accepts_archival_and_compact_forms _________
 E       AssertionError: assert None == (1999, 4)
 E        +  where None = parse_quarter_label('Q4 1999')
 
-tests\test_s6_short_archival_transcripts.py:183: AssertionError
+tests\test_s6_short_archival_transcripts.py:187: AssertionError
 _______ test_archival_original_with_receipt_verifies_and_stays_readonly _______
 
-tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_archival_original_with_re0')
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red3/test_archival_original_with_re0')
 
     def test_archival_original_with_receipt_verifies_and_stays_readonly(tmp_path):
         from src.earnings_transcripts.storage.transcript_artifact import (
@@ -167,10 +167,10 @@ tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_archival_original_with_re0'
 >       verdict = verify_stored_original(txt, ticker="ACME", quarter="Q4 1999")
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-tests\test_s6_short_archival_transcripts.py:241: 
+tests\test_s6_short_archival_transcripts.py:245: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-txt_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_archival_original_with_re0/ACME/ACME_Q4_1999_earnings_call.txt')
+txt_path = WindowsPath('C:/Temp/s6a/et-g05/red3/test_archival_original_with_re0/ACME/ACME_Q4_1999_earnings_call.txt')
 ticker = 'ACME', quarter = 'Q4 1999', cfg = None, expected_url = None
 
     def verify_stored_original(
@@ -196,7 +196,7 @@ E           ValueError: unparseable expected quarter label: 'Q4 1999'
 src\earnings_transcripts\storage\transcript_artifact.py:399: ValueError
 ____________ test_period_conflict_evidence_is_kept_byte_identical _____________
 
-tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_period_conflict_evidence_0')
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red3/test_period_conflict_evidence_0')
 
     def test_period_conflict_evidence_is_kept_byte_identical(tmp_path):
         from src.earnings_transcripts.storage.transcript_artifact import (
@@ -220,10 +220,10 @@ tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_period_conflict_evidence_0'
 >       verdict = verify_stored_original(txt, ticker="ACME", quarter="Q4 1999")
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-tests\test_s6_short_archival_transcripts.py:266: 
+tests\test_s6_short_archival_transcripts.py:270: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-txt_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_period_conflict_evidence_0/ACME/ACME_Q4_1999_earnings_call.txt')
+txt_path = WindowsPath('C:/Temp/s6a/et-g05/red3/test_period_conflict_evidence_0/ACME/ACME_Q4_1999_earnings_call.txt')
 ticker = 'ACME', quarter = 'Q4 1999', cfg = None, expected_url = None
 
     def verify_stored_original(
@@ -249,65 +249,42 @@ E           ValueError: unparseable expected quarter label: 'Q4 1999'
 src\earnings_transcripts\storage\transcript_artifact.py:399: ValueError
 _____ test_tool_entry_reads_back_company_period_body_and_short_diagnostic _____
 
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B97676F0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001B4D145F6F0>
 
     def test_tool_entry_reads_back_company_period_body_and_short_diagnostic(
         monkeypatch,
     ):
         session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, SHORT_ARTICLE_PAGE)})
->       rc, result = _run_tool(monkeypatch, session, _archival_candidate_request())
-                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        rc, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+        assert rc == 0
+>       assert result["status"] == "fetched"
+E       AssertionError: assert 'invalid_request' == 'fetched'
+E         
+E         - fetched
+E         + invalid_request
 
-tests\test_s6_short_archival_transcripts.py:328: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B97676F0>
-session = <tests.test_transcript_api.FakeSession object at 0x000001E7B96CA270>
-request = {'request_id': 'test-request-001', 'ticker': 'ACME', 'exchange': 'nyse', 'fiscal_year': 1999, ...}
-
-    def _run_tool(monkeypatch: pytest.MonkeyPatch, session: FakeSession,
-                  request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        import io
-    
-        monkeypatch.delenv("FMP_API_KEY", raising=False)
-        monkeypatch.setenv("RESEARCH_FEEDBACK_DISABLED", "1")
->       monkeypatch.setattr(sys, "stdin", io.StringIO(_json.dumps(request)))
-                                                      ^^^^^
-E       NameError: name '_json' is not defined. Did you forget to import '_json'?
-
-tests\test_s6_short_archival_transcripts.py:298: NameError
+tests\test_s6_short_archival_transcripts.py:334: AssertionError
 ____________ test_tool_entry_unreliable_pages_stay_provider_errors ____________
 
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B9265220>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001B4D145F5C0>
 
     def test_tool_entry_unreliable_pages_stay_provider_errors(monkeypatch):
         for bad_page in (NAV_SHELL_PAGE, TRUNCATED_PAGE, _page("empty_body")):
             session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, bad_page)})
->           rc, result = _run_tool(monkeypatch, session, _archival_candidate_request())
-                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            rc, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+            # the public entry reports the failure as a structured provider error;
+            # no transcript content, no fabricated fiscal-period result
+>           assert result["status"] == "provider_error"
+E           AssertionError: assert 'invalid_request' == 'provider_error'
+E             
+E             - provider_error
+E             + invalid_request
 
-tests\test_s6_short_archival_transcripts.py:343: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B9265220>
-session = <tests.test_transcript_api.FakeSession object at 0x000001E7B91A3890>
-request = {'request_id': 'test-request-001', 'ticker': 'ACME', 'exchange': 'nyse', 'fiscal_year': 1999, ...}
-
-    def _run_tool(monkeypatch: pytest.MonkeyPatch, session: FakeSession,
-                  request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        import io
-    
-        monkeypatch.delenv("FMP_API_KEY", raising=False)
-        monkeypatch.setenv("RESEARCH_FEEDBACK_DISABLED", "1")
->       monkeypatch.setattr(sys, "stdin", io.StringIO(_json.dumps(request)))
-                                                      ^^^^^
-E       NameError: name '_json' is not defined. Did you forget to import '_json'?
-
-tests\test_s6_short_archival_transcripts.py:298: NameError
+tests\test_s6_short_archival_transcripts.py:350: AssertionError
 ________ test_batch_entry_downloads_1999q4_and_reruns_without_refetch _________
 
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B9696B10>
-tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_batch_entry_downloads_1990')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001B4D1447650>
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red3/test_batch_entry_downloads_1990')
 
     def test_batch_entry_downloads_1999q4_and_reruns_without_refetch(
         monkeypatch, tmp_path
@@ -343,13 +320,13 @@ tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_batch_entry_downloads_1990'
 >       assert rc == 0
 E       assert 2 == 0
 
-tests\test_s6_short_archival_transcripts.py:379: AssertionError
+tests\test_s6_short_archival_transcripts.py:386: AssertionError
 ---------------------------- Captured stderr call -----------------------------
 error: invalid --periods token: [REDACTED]
 __________ test_batch_entry_preserves_conflicting_archival_original ___________
 
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E7B97CF130>
-tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_batch_entry_preserves_con0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001B4D15BE9C0>
+tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red3/test_batch_entry_preserves_con0')
 
     def test_batch_entry_preserves_conflicting_archival_original(
         monkeypatch, tmp_path
@@ -369,7 +346,7 @@ tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_batch_entry_preserves_con0'
             }),
             encoding="utf-8",
         )
-        before = _seal(tmp_path)
+        original_bytes = original.read_bytes()
     
         calls_file = tmp_path / "calls.jsonl"
         spec = fake_spec(
@@ -393,14 +370,15 @@ tmp_path = WindowsPath('C:/Temp/s6a/et-g05/red2/test_batch_entry_preserves_con0'
             _retrieval_temp_root=temp_root,
         )
         assert rc != 0
-        # the conflict is a named failure and the original evidence is untouched
+        # the conflict is a named failure and the original evidence is untouched:
+        # the stored bytes are identical and no receipt was ever attached
 >       assert get_urls(calls_file) == [QUOTE_URL]
 E       AssertionError: assert [] == ['https://www...e/nyse/acme/']
 E         
 E         Right contains one more item: 'https://www.fool.com/quote/nyse/acme/'
 E         Use -v to get more diff
 
-tests\test_s6_short_archival_transcripts.py:453: AssertionError
+tests\test_s6_short_archival_transcripts.py:465: AssertionError
 ---------------------------- Captured stderr call -----------------------------
 error: invalid --periods token: [REDACTED]
 =========================== short test summary info ===========================
@@ -416,4 +394,4 @@ FAILED tests/test_s6_short_archival_transcripts.py::test_tool_entry_reads_back_c
 FAILED tests/test_s6_short_archival_transcripts.py::test_tool_entry_unreliable_pages_stay_provider_errors
 FAILED tests/test_s6_short_archival_transcripts.py::test_batch_entry_downloads_1999q4_and_reruns_without_refetch
 FAILED tests/test_s6_short_archival_transcripts.py::test_batch_entry_preserves_conflicting_archival_original
-12 failed, 1 passed in 3.51s
+12 failed, 1 passed in 7.91s
