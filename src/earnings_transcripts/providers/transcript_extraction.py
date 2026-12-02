@@ -86,10 +86,14 @@ _V2_OWNERS = _BLOCK_TAGS | frozenset({
 # count, so a lone ``<`` in trailing text stays a text character.
 _MARKUP_PREFIX_RE = re.compile(r"<[a-zA-Z/?!]")
 
-# A password form's explicit wrapper owns its prompt in a loose body
-# fallback. Document roots and independently declared article/main content
-# keep their own ownership.
-_CREDENTIAL_PANEL_TAGS = frozenset({"div", "section", "dialog", "fieldset"})
+# Recognize sign-in copy only inside an observed credential form component.
+# A business paragraph that mentions subscriptions or login is ordinary text.
+_CREDENTIAL_PROMPT_RE = re.compile(
+    r"^(?:this (?:article|content|material) is unavailable[.!]\s*)?"
+    r"(?:(?:please|you must)\s+)?"
+    r"(?:(?:log|sign)[ -]?in|visit (?:your )?account|access your account)\b",
+    re.IGNORECASE,
+)
 
 _NON_CONTENT_TAGS = frozenset({
     "head", "script", "style", "noscript", "template", "svg", "iframe", "object",
@@ -194,42 +198,81 @@ def _is_droppable(tag: Tag) -> bool:
     return _metadata_marks_ui(tag)
 
 
-def _exposed(tag: Tag) -> bool:
-    return not _is_droppable(tag) and not any(
-        _is_droppable(parent) for parent in tag.parents if isinstance(parent, Tag)
-    )
+class _DocumentVisibility:
+    def __init__(self) -> None:
+        self._drops: dict[int, bool] = {}
+        self._exposed: dict[int, bool] = {}
+
+    def drops(self, tag: Tag) -> bool:
+        if not tag.attrs and tag.name not in _NON_CONTENT_TAGS:
+            return False
+        token = id(tag)
+        if token not in self._drops:
+            self._drops[token] = _is_droppable(tag)
+        return self._drops[token]
+
+    def exposed(self, tag: Tag) -> bool:
+        missing = []
+        current = tag
+        exposed = True
+        while isinstance(current, Tag):
+            token = id(current)
+            if token in self._exposed:
+                exposed = self._exposed[token]
+                break
+            missing.append(token)
+            if self.drops(current):
+                exposed = False
+                break
+            current = current.parent
+        self._exposed.update(dict.fromkeys(missing, exposed))
+        return exposed
 
 
-def _readable_roots(soup: BeautifulSoup, title: Tag) -> tuple[list[Tag], str | None]:
-    title_ancestors = {id(tag) for tag in title.parents}
+def _readable_roots(
+    soup: BeautifulSoup, visibility: _DocumentVisibility, title_ancestors: set[int],
+) -> list[tuple[Tag, str | None]]:
+    roots: list[tuple[Tag, str | None]] = []
     for name, diagnostic in (("main", None), ("article", DIAG_FALLBACK_ARTICLE)):
-        roots = [tag for tag in soup.find_all(name) if _exposed(tag)]
-        if roots:
-            # Visible scope containing the transcript title takes priority.
-            # Stable ordering preserves document order for external headings.
-            roots.sort(key=lambda tag: id(tag) not in title_ancestors)
-            return roots, diagnostic
-    # The exposed body is the maximum readable fallback region. Extract once
-    # to preserve sibling runs, rather than measuring all overlapping raw DOM
-    # subtrees and possibly selecting navigation-owned text.
-    return [soup.body or soup], DIAG_FALLBACK_LARGEST_BLOCK
+        candidates = [tag for tag in soup.find_all(name) if visibility.exposed(tag)]
+        if name == "article":
+            candidates.sort(key=lambda tag: id(tag) not in title_ancestors)
+        roots.extend((tag, diagnostic) for tag in candidates)
+    if not roots:
+        # The whole body is the maximum exposed fallback. One projection
+        # keeps sibling runs and avoids ranking overlapping raw subtrees.
+        roots.append((soup.body or soup, DIAG_FALLBACK_LARGEST_BLOCK))
+    return roots
 
 
-def _fallback_credential_panels(region: Tag) -> set[int]:
-    panels: set[int] = set()
-    for field in region.find_all("input"):
+def _credential_copy(soup: BeautifulSoup, visibility: _DocumentVisibility) -> set[int]:
+    excluded: set[int] = set()
+    forms: dict[int, Tag] = {}
+    for field in soup.find_all("input"):
         kind = field.get("type")
-        if not isinstance(kind, str) or kind.casefold() != "password":
+        if isinstance(kind, str) and kind.casefold() == "password":
+            form = field.find_parent("form")
+            if form is not None:
+                forms[id(form)] = form
+    for form in forms.values():
+        panel = form.parent
+        if not isinstance(panel, Tag) or not visibility.exposed(panel):
             continue
-        form = field.find_parent("form")
-        panel = form.parent if form is not None else None
-        if (
-            isinstance(panel, Tag)
-            and panel.name in _CREDENTIAL_PANEL_TAGS
-            and panel.find(["main", "article"]) is None
-        ):
-            panels.add(id(panel))
-    return panels
+        linked = set()
+        for name in ("aria-labelledby", "aria-describedby"):
+            value = form.get(name)
+            if isinstance(value, str):
+                linked.update(value.split())
+        for child in panel.children:
+            if not isinstance(child, Tag) or child is form:
+                continue
+            if isinstance(child.get("id"), str) and child.get("id") in linked:
+                excluded.add(id(child))
+            elif child.name in {"p", "h1", "h2", "h3", "label"}:
+                text = " ".join(child.stripped_strings)
+                if _CREDENTIAL_PROMPT_RE.match(text):
+                    excluded.add(id(child))
+    return excluded
 
 
 def _collect_runs(
@@ -238,7 +281,8 @@ def _collect_runs(
     dropped: bool,
     runs: list[tuple[int, Tag, str]],
     state: dict[str, bool],
-    excluded: frozenset[int] = frozenset(),
+    visibility: _DocumentVisibility,
+    excluded: set[int] | None = None,
 ) -> None:
     # Iterator frames use O(depth) storage and never recurse on the Python
     # call stack. Dropped subtrees are pruned rather than repeatedly visited.
@@ -259,7 +303,7 @@ def _collect_runs(
             if piece:
                 runs.append((id(current_owner), current_owner, piece))
         elif isinstance(child, Tag):
-            if current_dropped or id(child) in excluded or _is_droppable(child):
+            if current_dropped or (excluded and id(child) in excluded) or visibility.drops(child):
                 if child.name in _V2_OWNERS or child.find(list(_BLOCK_TAGS)) is not None:
                     state[DIAG_DROPPED_CONTAINER] = True
                 continue
@@ -330,28 +374,34 @@ def extract(page: bytes) -> ExtractionResult:
     if _ends_in_unfinished_markup(page):
         raise ExtractionError("truncated_markup")
     soup = BeautifulSoup(page, "html.parser")
-    headings = [tag for tag in soup.find_all("h1") if _exposed(tag)]
-    title_node = headings[0] if headings else None
-    if title_node is None:
-        raise ExtractionError("missing_title")
-    title_runs: list[tuple[int, Tag, str]] = []
-    _collect_runs(title_node, title_node, False, title_runs, {})
-    title = " ".join(_paragraphs(title_runs))
-    if not title:
+    visibility = _DocumentVisibility()
+    chrome = _credential_copy(soup, visibility)
+    headings: list[tuple[Tag, str]] = []
+    region_titles: dict[int, str] = {}
+    for heading in soup.find_all("h1"):
+        if id(heading) in chrome or not visibility.exposed(heading):
+            continue
+        runs: list[tuple[int, Tag, str]] = []
+        _collect_runs(heading, heading, False, runs, {}, visibility, chrome)
+        value = " ".join(_paragraphs(runs))
+        if value:
+            headings.append((heading, value))
+            for parent in heading.parents:
+                if parent.name in {"main", "article"}:
+                    region_titles.setdefault(id(parent), value)
+    if not headings:
         raise ExtractionError("missing_title")
 
-    # These copies have already provided the title. Their presence cannot be
-    # mistaken for a body, regardless of which structure owns the transcript.
-    title_text = " ".join(title_node.get_text(" ", strip=True).split())
-    title_ids = {id(tag) for tag in headings if " ".join(tag.get_text(" ", strip=True).split()) == title_text}
-    roots, fallback_diagnostic = _readable_roots(soup, title_node)
-    for region in roots:
-        excluded = title_ids
-        if fallback_diagnostic == DIAG_FALLBACK_LARGEST_BLOCK:
-            excluded = excluded | _fallback_credential_panels(region)
-        runs: list[tuple[int, Tag, str]] = []
+    # A scoped article may supply its own title, while a document title
+    # outside the main region still applies to that region's body headings.
+    for region, fallback_diagnostic in _readable_roots(soup, visibility, set(region_titles)):
+        title = headings[0][1]
+        if fallback_diagnostic == DIAG_FALLBACK_ARTICLE:
+            title = region_titles.get(id(region), title)
+        excluded = chrome | {id(heading) for heading, value in headings if value == title}
+        runs = []
         state: dict[str, bool] = {}
-        _collect_runs(region, region, not _exposed(region), runs, state, frozenset(excluded))
+        _collect_runs(region, region, not visibility.exposed(region), runs, state, visibility, excluded)
         paragraphs = _paragraphs(runs)
         body = "\n\n".join(paragraphs).strip()
         if body:
