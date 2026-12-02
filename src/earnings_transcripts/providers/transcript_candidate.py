@@ -120,6 +120,10 @@ def fetch_transcript_candidate(
             "canonical_content_sha256": hashlib.sha256(body_bytes).hexdigest(),
             "content_bytes": len(body_bytes),
         }
+        if extraction.diagnostics:
+            # ET-G05: short-but-valid originals return with their named
+            # diagnostics on the same public result.
+            result_fields["extraction_diagnostics"] = list(extraction.diagnostics)
         if include_source_payload:
             result_fields.update(
                 source_payload_fields(

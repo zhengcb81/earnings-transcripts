@@ -1,5 +1,30 @@
 # ET（earnings-transcripts）计划与状态入口
 
+## 2026-12-02 · P3-R08 ET-G05 短电话会与归档期次（候选已推，独审待做）
+
+本仓按 P3-R08 整卡（company-wiki `docs/plans/ecosystem-quality-audit-2026-11-27/harness_lanes/p3-r08-et-remediation.md`）
+的 ET-G05 泳道（同台账 `p3-runtime-gate-relaxation.md` §M03，RELAX）在独立工作树 `C:/Temp/s6a/et-r08`
+（分支 `codex/s6-p3-r08-et-remediation`，基线 `f4edcb854`）完成施工，交接与全部证据在
+[`docs/plans/s6-p3-08-et/review/p3-r08/et-g05/handoff.md`](docs/plans/s6-p3-08-et/review/p3-r08/et-g05/handoff.md)。
+
+- **本仓新能力**：短正文（`<200` 字）非空即成功并携带 `short_transcript_warning` 诊断；提取根回退
+  `<main>`→`<article>`→最大可读正文区（回退区内摘除 h1 页壳标题，导航/登录壳仍落到 `empty_body`）；
+  归档期次年份扩 `(?:19|20)\d{2}` 并支持 `1999Q4`/`2025Q3` 紧凑形式——`parse_periods`、
+  `parse_quarter_label`、收据 `fiscal_period` 绑定与 fool slug 期次识别同族放宽；fetched 结果在诊断
+  非空时新增 `extraction_diagnostics` 字段（金样字节不受影响）。
+- **回归**：新增 `tests/test_s6_short_archival_transcripts.py`（17 项：三个旧版误拒分别冻结 RED
+  12 failed/1 passed → GREEN 全过；`<article>` 150 字 `1999Q4` 经批量入口落盘并携带
+  `fiscal_year=1999` 收据；重跑不重采；期次冲突原件字节级保留）。旧回归反转 2 处
+  （`test_du7_extraction_edges` missing_main、`test_du7_extraction_wiring` 错误路径）。
+  广谱回归：DU7/DU9/DU10/API/artifact/批量运行时等 486 项通过；冻结面（`MIN_CONTENT_CHARS==200`、
+  金样字节对比、v1 兼容投影）原样通过；安装包公开入口在源码目录以外经本地替身 0 网络跑通
+  （ACCEPTANCE: PASS）。
+- **已知环境项**：子进程密集套件（retrieval_runtime/contract_isolation）在本机有调度 flake——纯基线
+  树同签名复现、失败用例单独复跑全过；`p3-win-private-tree-v2.ps1` 因本机缺 pwsh.exe（仅 PS 5.1）
+  无法启动；`cli/audit_cli.py` 文件名年份正则仍限 20xx，1999 原件审计留待审计 owner（handoff 已注明）。
+- **交给 ROOT/独审的**：独审员从冻结提交冷复跑关键正反例与公开入口（handoff 末尾附清单）；
+  P3-R08 全仓计数与统一工具验收由整卡 owner 汇总引用本份证据。
+
 ## 2026-11-21 · ET F4 普通入口、坏 TXT 与 worker 失败可复现
 
 本仓按 [F4-ET-FAILURES 施工卡](docs/plans/feedback-loop-2026-11-17/F4-ET-FAILURES.md) 关闭总控运行号

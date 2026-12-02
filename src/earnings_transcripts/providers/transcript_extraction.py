@@ -39,6 +39,13 @@ from ..storage import legacy_projection_comparison
 EXTRACTION_VERSION_LEGACY = "motley-fool-main-text/1"
 EXTRACTION_VERSION = "motley-fool-main-text/2"
 MIN_CONTENT_CHARS = 200
+# ET-G05: a short but non-empty body is a valid transcript update; below this
+# threshold the result carries ``short_transcript_warning`` instead of failing.
+DIAG_SHORT_BODY = "short_transcript_warning"
+# ET-G05 fallback chain when ``<main>`` is absent:
+# ``<main>`` → ``<article>`` → largest readable body region.
+DIAG_FALLBACK_ARTICLE = "extraction_fallback_article"
+DIAG_FALLBACK_LARGEST_BLOCK = "extraction_fallback_largest_block"
 # Frozen ``motley-fool-main-text/1`` per-paragraph rule: the legacy
 # projection drops a block whose collapsed text is shorter than 5 chars.
 LEGACY_MIN_PARAGRAPH_CHARS = 5
@@ -78,6 +85,13 @@ _V2_OWNERS = _BLOCK_TAGS | frozenset({
 # instead. Only markup-looking tails (``<letter``, ``</``, ``<!``, ``<?``)
 # count, so a lone ``<`` in trailing text stays a text character.
 _MARKUP_PREFIX_RE = re.compile(r"<[a-zA-Z/?!]")
+
+# ET-G05 container candidates for the largest-readable-region fallback (the
+# frozen legacy contract above is untouched; these are extraction-internal).
+_FALLBACK_CONTAINERS = (
+    "div", "section", "blockquote", "figure", "details", "address",
+    "hgroup", "center", "pre",
+)
 
 _NON_CONTENT_TAGS = frozenset({
     "script", "style", "noscript", "template", "svg", "iframe", "object",
@@ -126,6 +140,28 @@ DIAG_KEPT_SHORT = "kept_short_text"
 DIAG_KEPT_SKIP = "kept_skip_text"
 DIAG_NESTED_SUPPRESSED = "suppressed_nested_duplicate"
 DIAG_DROPPED_CONTAINER = "dropped_node_scope"
+
+
+def _largest_readable_region(soup: BeautifulSoup) -> Tag | None:
+    """Largest readable body region for the no-main/no-article fallback.
+
+    Candidates are the standard readable containers plus ``body`` itself; the
+    one holding the most text wins (document order breaks ties), so a dominant
+    transcript container is preferred while text spread directly under body
+    still extracts. Returns ``None`` only when the page offers no region at all.
+    """
+    best: Tag | None = None
+    best_len = -1
+    for tag in soup.find_all(_FALLBACK_CONTAINERS):
+        length = len(" ".join(tag.stripped_strings))
+        if length > best_len:
+            best, best_len = tag, length
+    body = soup.find("body")
+    if body is not None:
+        length = len(" ".join(body.stripped_strings))
+        if length > best_len:
+            best, best_len = body, length
+    return best
 
 
 class ExtractionError(Exception):
@@ -284,9 +320,26 @@ def extract(page: bytes) -> ExtractionResult:
     if title_node is not None:
         _collect_runs(title_node, title_node, _is_droppable(title_node), title_runs, {})
     title = " ".join(_paragraphs(title_runs))
+    # ET-G05 root selection: prefer ``<main>``, then ``<article>``, then the
+    # largest readable body region. Navigation/login shells, forms and ad
+    # containers stay pruned by the node-scoped filter; a region with no
+    # readable text still fails ``empty_body`` below — never a transcript.
     main = soup.find("main")
+    fallback_diagnostic: str | None = None
     if main is None:
-        raise ExtractionError("missing_main")
+        article = soup.find("article")
+        if article is not None:
+            main, fallback_diagnostic = article, DIAG_FALLBACK_ARTICLE
+        else:
+            region = _largest_readable_region(soup)
+            if region is None:
+                raise ExtractionError("missing_main")
+            # Page chrome: the h1 already feeds the separate title side. A
+            # sign-in/navigation shell whose only stray text is its heading
+            # must fall through to ``empty_body`` — never read as a transcript.
+            for stray_title in region.find_all("h1"):
+                stray_title.decompose()
+            main, fallback_diagnostic = region, DIAG_FALLBACK_LARGEST_BLOCK
 
     runs: list[tuple[int, Tag, str]] = []
     state: dict[str, bool] = {}
@@ -296,10 +349,14 @@ def extract(page: bytes) -> ExtractionResult:
 
     if not title:
         raise ExtractionError("missing_title")
-    if len(body) < MIN_CONTENT_CHARS:
+    if not body:
         raise ExtractionError("empty_body")
 
     diagnostics: list[str] = []
+    if fallback_diagnostic is not None:
+        state[fallback_diagnostic] = True
+    if len(body) < MIN_CONTENT_CHARS:
+        state[DIAG_SHORT_BODY] = True
     for text in paragraphs:
         if len(text) < 5:
             state[DIAG_KEPT_SHORT] = True

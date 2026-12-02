@@ -1,0 +1,15 @@
+installed package: C:\Temp\s6a\et-g05\venv\Lib\site-packages\earnings_transcripts\__init__.py
+{
+ "exit_code": 0,
+ "status": "fetched",
+ "ticker": "ACME",
+ "fiscal_period": "1999-Q4",
+ "body_matches": true,
+ "diagnostics": [
+  "extraction_fallback_article",
+  "short_transcript_warning",
+  "suppressed_nested_duplicate"
+ ],
+ "version": "motley-fool-main-text/2"
+}
+ACCEPTANCE: PASS
