@@ -99,7 +99,7 @@ ACCEPTANCE: PASS
 - 既有免费/付费恢复接口：免费复用（du7 e2e reuse、1999Q4 重跑不重采）、付费恢复接口（预算套件、错误契约测试）原作业 ✅
 - 日期/期次冲突原始证据：头部 `Quarter: Q3 2026` vs 期望 `Q4 1999` → `output_conflict/period_mismatch`，原件字节级原样、无收据附着；收据侧 2026 vs 1999 同样 `period_mismatch` 且 `verify_stored_original` 只读 ✅
 - 复用旧正常文本并检查字节：重跑 `--periods 1999Q4` → 仅 listing 一次，正文 URL 不重采，原件与收据字节不变 ✅
-- 临时根清理：全部 pytest basetemp（red1/red2、green1-5、regress1-8、regress2a-e）位于 `C:/Temp/s6a/et-g05/`，属本卡专用隔离根，验收后由 ROOT 复核后可整体删除；工作树内无残留（`git status` 仅本卡改动）。
+- 复验处理完自己的临时根：全部 pytest basetemp 位于本卡专用隔离根 `C:/Temp/s6a/et-g05/`。≤50 文件的根（red1/red2、green1-3、regress2c、regress5a）已删除；其余根（green4/5、regress1、regress2a/b/d/e、regress4c、regress5b、regress6-11、regress9-base）因宿主安全钩子对 ≥50 文件批量删除的强制确认（`[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`）无法由本 harness 删除，**保留待 ROOT 以带确认方式整体清理**（同根下保留 `venv/`、`public_entry_driver.py`、回归日志与 `baseline-tree/`（冻结基线对照树，git worktree 挂在主仓名下，独审可直接复用））。et-r08 工作树内无残留（`git status` 仅含本卡已提交内容）。
 
 ## 边界与移交注意
 
