@@ -61,10 +61,14 @@ Q4_1999_URL = (
 )
 SENTINEL = b"sentinel-keep-bytes\x00\xff"
 
+# The card regression input: an exactly 150-char original-language body
+# (short but non-empty, < MIN_CONTENT_CHARS) for the archival 1999Q4 period.
 SHORT_BODY_TEXT = (
     "Operator: Good afternoon. Acme closed fiscal 1999 with record fourth "
-    "quarter revenue, and management previewed the year 2000 rollout plan."
+    "quarter revenue, and management previewed the year 2000 rollout plan "
+    "to analysts."
 )
+assert len(SHORT_BODY_TEXT) == 150
 
 SHORT_ARTICLE_PAGE = (
     "<html><head><meta charset='utf-8'></head><body>"
@@ -384,6 +388,8 @@ def test_batch_entry_downloads_1999q4_and_reruns_without_refetch(
     original = out / "ACME" / "ACME_Q4_1999_earnings_call.txt"
     assert original.exists()
     text = original.read_text(encoding="utf-8")
+    # company, archival quarter and untouched original-language body
+    assert "Company: Acme (亚克力)" in text
     assert "Quarter: Q4 1999" in text
     assert "Ticker: ACME" in text
     assert SHORT_BODY_TEXT in text
