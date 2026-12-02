@@ -86,15 +86,13 @@ _V2_OWNERS = _BLOCK_TAGS | frozenset({
 # count, so a lone ``<`` in trailing text stays a text character.
 _MARKUP_PREFIX_RE = re.compile(r"<[a-zA-Z/?!]")
 
-# ET-G05 container candidates for the largest-readable-region fallback (the
-# frozen legacy contract above is untouched; these are extraction-internal).
-_FALLBACK_CONTAINERS = (
-    "div", "section", "blockquote", "figure", "details", "address",
-    "hgroup", "center", "pre",
-)
+# A password form's explicit wrapper owns its prompt in a loose body
+# fallback. Document roots and independently declared article/main content
+# keep their own ownership.
+_CREDENTIAL_PANEL_TAGS = frozenset({"div", "section", "dialog", "fieldset"})
 
 _NON_CONTENT_TAGS = frozenset({
-    "script", "style", "noscript", "template", "svg", "iframe", "object",
+    "head", "script", "style", "noscript", "template", "svg", "iframe", "object",
     "embed", "form", "button", "input", "select", "textarea",
     "nav", "aside", "footer", "figcaption",
 })
@@ -140,28 +138,6 @@ DIAG_KEPT_SHORT = "kept_short_text"
 DIAG_KEPT_SKIP = "kept_skip_text"
 DIAG_NESTED_SUPPRESSED = "suppressed_nested_duplicate"
 DIAG_DROPPED_CONTAINER = "dropped_node_scope"
-
-
-def _largest_readable_region(soup: BeautifulSoup) -> Tag | None:
-    """Largest readable body region for the no-main/no-article fallback.
-
-    Candidates are the standard readable containers plus ``body`` itself; the
-    one holding the most text wins (document order breaks ties), so a dominant
-    transcript container is preferred while text spread directly under body
-    still extracts. Returns ``None`` only when the page offers no region at all.
-    """
-    best: Tag | None = None
-    best_len = -1
-    for tag in soup.find_all(_FALLBACK_CONTAINERS):
-        length = len(" ".join(tag.stripped_strings))
-        if length > best_len:
-            best, best_len = tag, length
-    body = soup.find("body")
-    if body is not None:
-        length = len(" ".join(body.stripped_strings))
-        if length > best_len:
-            best, best_len = body, length
-    return best
 
 
 class ExtractionError(Exception):
@@ -218,12 +194,51 @@ def _is_droppable(tag: Tag) -> bool:
     return _metadata_marks_ui(tag)
 
 
+def _exposed(tag: Tag) -> bool:
+    return not _is_droppable(tag) and not any(
+        _is_droppable(parent) for parent in tag.parents if isinstance(parent, Tag)
+    )
+
+
+def _readable_roots(soup: BeautifulSoup, title: Tag) -> tuple[list[Tag], str | None]:
+    title_ancestors = {id(tag) for tag in title.parents}
+    for name, diagnostic in (("main", None), ("article", DIAG_FALLBACK_ARTICLE)):
+        roots = [tag for tag in soup.find_all(name) if _exposed(tag)]
+        if roots:
+            # Visible scope containing the transcript title takes priority.
+            # Stable ordering preserves document order for external headings.
+            roots.sort(key=lambda tag: id(tag) not in title_ancestors)
+            return roots, diagnostic
+    # The exposed body is the maximum readable fallback region. Extract once
+    # to preserve sibling runs, rather than measuring all overlapping raw DOM
+    # subtrees and possibly selecting navigation-owned text.
+    return [soup.body or soup], DIAG_FALLBACK_LARGEST_BLOCK
+
+
+def _fallback_credential_panels(region: Tag) -> set[int]:
+    panels: set[int] = set()
+    for field in region.find_all("input"):
+        kind = field.get("type")
+        if not isinstance(kind, str) or kind.casefold() != "password":
+            continue
+        form = field.find_parent("form")
+        panel = form.parent if form is not None else None
+        if (
+            isinstance(panel, Tag)
+            and panel.name in _CREDENTIAL_PANEL_TAGS
+            and panel.find(["main", "article"]) is None
+        ):
+            panels.add(id(panel))
+    return panels
+
+
 def _collect_runs(
     node: Tag,
     owner: Tag | None,
     dropped: bool,
     runs: list[tuple[int, Tag, str]],
     state: dict[str, bool],
+    excluded: frozenset[int] = frozenset(),
 ) -> None:
     # Iterator frames use O(depth) storage and never recurse on the Python
     # call stack. Dropped subtrees are pruned rather than repeatedly visited.
@@ -244,7 +259,7 @@ def _collect_runs(
             if piece:
                 runs.append((id(current_owner), current_owner, piece))
         elif isinstance(child, Tag):
-            if current_dropped or _is_droppable(child):
+            if current_dropped or id(child) in excluded or _is_droppable(child):
                 if child.name in _V2_OWNERS or child.find(list(_BLOCK_TAGS)) is not None:
                     state[DIAG_DROPPED_CONTAINER] = True
                 continue
@@ -315,41 +330,33 @@ def extract(page: bytes) -> ExtractionResult:
     if _ends_in_unfinished_markup(page):
         raise ExtractionError("truncated_markup")
     soup = BeautifulSoup(page, "html.parser")
-    title_node = soup.find("h1")
+    headings = [tag for tag in soup.find_all("h1") if _exposed(tag)]
+    title_node = headings[0] if headings else None
+    if title_node is None:
+        raise ExtractionError("missing_title")
     title_runs: list[tuple[int, Tag, str]] = []
-    if title_node is not None:
-        _collect_runs(title_node, title_node, _is_droppable(title_node), title_runs, {})
+    _collect_runs(title_node, title_node, False, title_runs, {})
     title = " ".join(_paragraphs(title_runs))
-    # ET-G05 root selection: prefer ``<main>``, then ``<article>``, then the
-    # largest readable body region. Navigation/login shells, forms and ad
-    # containers stay pruned by the node-scoped filter; a region with no
-    # readable text still fails ``empty_body`` below — never a transcript.
-    main = soup.find("main")
-    fallback_diagnostic: str | None = None
-    if main is None:
-        article = soup.find("article")
-        if article is not None:
-            main, fallback_diagnostic = article, DIAG_FALLBACK_ARTICLE
-        else:
-            region = _largest_readable_region(soup)
-            if region is None:
-                raise ExtractionError("missing_main")
-            # Page chrome: the h1 already feeds the separate title side. A
-            # sign-in/navigation shell whose only stray text is its heading
-            # must fall through to ``empty_body`` — never read as a transcript.
-            for stray_title in region.find_all("h1"):
-                stray_title.decompose()
-            main, fallback_diagnostic = region, DIAG_FALLBACK_LARGEST_BLOCK
-
-    runs: list[tuple[int, Tag, str]] = []
-    state: dict[str, bool] = {}
-    _collect_runs(main, main, _is_droppable(main), runs, state)
-    paragraphs = _paragraphs(runs)
-    body = "\n\n".join(paragraphs).strip()
-
     if not title:
         raise ExtractionError("missing_title")
-    if not body:
+
+    # These copies have already provided the title. Their presence cannot be
+    # mistaken for a body, regardless of which structure owns the transcript.
+    title_text = " ".join(title_node.get_text(" ", strip=True).split())
+    title_ids = {id(tag) for tag in headings if " ".join(tag.get_text(" ", strip=True).split()) == title_text}
+    roots, fallback_diagnostic = _readable_roots(soup, title_node)
+    for region in roots:
+        excluded = title_ids
+        if fallback_diagnostic == DIAG_FALLBACK_LARGEST_BLOCK:
+            excluded = excluded | _fallback_credential_panels(region)
+        runs: list[tuple[int, Tag, str]] = []
+        state: dict[str, bool] = {}
+        _collect_runs(region, region, not _exposed(region), runs, state, frozenset(excluded))
+        paragraphs = _paragraphs(runs)
+        body = "\n\n".join(paragraphs).strip()
+        if body:
+            break
+    else:
         raise ExtractionError("empty_body")
 
     diagnostics: list[str] = []

@@ -348,6 +348,51 @@ def test_tool_entry_unreliable_pages_stay_provider_errors(monkeypatch):
         assert "content_utf8" not in result
 
 
+@pytest.mark.parametrize("chrome", [
+    "<main><h1>ACME Q4 1999 Earnings Call</h1><nav><a>Login</a></nav></main>",
+    "<article><h1>ACME Q4 1999 Earnings Call</h1><form><input type=password></form></article>",
+    "<div><p>Sign in to continue reading.</p><form><input type=password></form></div>",
+], ids=["main-title-only", "article-title-only", "credential-panel"])
+def test_candidate_explicit_chrome_never_becomes_archival_transcript(monkeypatch, chrome):
+    page = f"<html><body><h1>ACME Q4 1999 Earnings Call</h1>{chrome}</body></html>".encode()
+    session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, page)})
+    _, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+    assert result["status"] == "provider_error"
+    assert "content_utf8" not in result
+
+
+@pytest.mark.parametrize("preceding", [
+    "<article hidden><p>Hidden promotion</p></article>",
+    "<nav><h1>Promotional heading</h1><article><p>News and markets</p></article></nav>",
+    "<article><p>Unrelated visible promotion</p></article>",
+], ids=["hidden-article", "navigation-ancestor", "title-associated-article"])
+def test_candidate_uses_exposed_article_bound_to_title(monkeypatch, preceding):
+    title = "ACME Q4 1999 Earnings Call"
+    markup = f"<article><h1>{title}</h1><p>{SHORT_BODY_TEXT}</p></article>"
+    page = f"<html><body>{preceding}{markup}</body></html>".encode()
+    session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, page)})
+    _, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+    assert result["status"] == "fetched"
+    assert result["title"] == title
+    assert result["content_utf8"] == SHORT_BODY_TEXT
+    assert "short_transcript_warning" in result["extraction_diagnostics"]
+
+
+def test_candidate_keeps_legitimate_short_body_next_to_credential_panel(monkeypatch):
+    body = "Management: Customers sign in to monitor enterprise subscriptions."
+    page = (
+        "<html><body><h1>ACME Q4 1999 Earnings Call</h1>"
+        f"<section><p>{body}</p></section>"
+        "<div><p>Sign in to continue reading.</p><form><input type=password></form></div>"
+        "</body></html>"
+    ).encode()
+    session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, page)})
+    _, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+    assert result["status"] == "fetched"
+    assert result["content_utf8"] == body
+    assert "short_transcript_warning" in result["extraction_diagnostics"]
+
+
 def test_batch_entry_downloads_1999q4_and_reruns_without_refetch(
     monkeypatch, tmp_path
 ):
