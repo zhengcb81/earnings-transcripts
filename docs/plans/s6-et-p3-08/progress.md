@@ -1,5 +1,9 @@
 # S6 P3-08 实施与证据
 
+## 2026-12-02　ET-G05 验收发布
+
+正式 [PR #7](https://github.com/zhengcb81/earnings-transcripts/pull/7) 已合入 `main@fa245a0cf`。同版 [CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/46989898835) 七项全绿、定向 425 项，另有实体 wheel 七个公开入口正反例。合成测试临时根恢复。[ET-G05 交接](../s6-p3-08-et/review/p3-r08/et-g05/handoff.md)
+
 两条红例来自无窗真实进程，走同一 `reader.py --port 0 --no-browser`。默认和自定义分隔符两例均返回 HTTP 200，正文却只剩最后一段。自定义例同时回落到文件名和 ticker。实际样本为隔离构造，原件字节复验一致。
 
 两种分隔格式的无头旧文另外各复现一次误切。两条嵌入式分隔线之间有发言者与冒号，旧解析将其当文件头。按实际文件开头的结构识别后，两例原文本原样读取。原有解析和原件核验接口一起复验。

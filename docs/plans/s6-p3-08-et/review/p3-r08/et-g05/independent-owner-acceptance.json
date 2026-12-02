@@ -1,0 +1,37 @@
+{
+  "card": "ET-G05",
+  "original_base": "f4edcb854e8fddba15ece1eeb6cf050a1a0d7dd7",
+  "author_source": "7b68f0dbce22d409cc2d2321a6aa8fb8d19d7bc8",
+  "author_handoff": "96039d7d2e7532e12b72c187a2b3231cf6ae351b",
+  "reviewed_source": "e3fcb0b3c984f84f8da064d335737ea1cabd4855",
+  "merged_main": "fa245a0cfdd72d044e3413f20f69d83e8682e418",
+  "pull_request": "https://github.com/zhengcb81/earnings-transcripts/pull/7",
+  "workflows": {
+    "candidate": 46989898835,
+    "url": "https://github.com/zhengcb81/earnings-transcripts/actions/runs/46989898835",
+    "successes": 7
+  },
+  "acceptance": {
+    "windows_focused_passed": 425,
+    "windows_local_focused_subset": 16,
+    "wheel_sha256": "2348afb018367c7ae9e1c33033c65ab054f632d053040533f5916759460cfe7b",
+    "installed_public_cases": 7,
+    "independent_review": {
+      "result": "ACCEPT",
+      "reviewer": "ROOT independent of ET author and acceptance repair",
+      "cases": 16,
+      "seconds": 1.72,
+      "scratch_removed": true
+    },
+    "artifacts_unchanged_and_new_test_roots_removed": true
+  },
+  "caller_scope": "ET-G05 only",
+  "late_author_branch": {
+    "observed_sha": "90cdf076cb51e0929a3d9e3aa39ee1744b93f8c6",
+    "production_changes_from_frozen_handoff": 0,
+    "scope": "documentation and refinement of the isolated short fixture"
+  },
+  "external_requests": 0,
+  "real_cost_usd": 0,
+  "source_cleanup": "author working tree remains read-only; this intake's own temporary test roots removed"
+}

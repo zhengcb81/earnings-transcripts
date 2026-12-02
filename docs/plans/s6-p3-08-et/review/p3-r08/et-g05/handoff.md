@@ -6,11 +6,18 @@
 |---|---|
 | 门禁 ID | `ET-G05`（RELAX；台账：company-wiki `docs/plans/ecosystem-quality-audit-2026-11-27/p3-runtime-gate-relaxation.md` §M03） |
 | 旧版（冻结源码）SHA | `f4edcb854e8fddba15ece1eeb6cf050a1a0d7dd7`（branch `codex/s6-p3-r08-et-remediation` 基线，工作树 `C:/Temp/s6a/et-r08`） |
-| 候选提交 | 见 git log（本文件所在提交）；改动 8 文件 + 新测试 1 文件 + 证据 4 件 |
+| 候选提交 | `e3fcb0b3c984f84f8da064d335737ea1cabd4855`（作者产品 `7b68f0dbce22d409cc2d2321a6aa8fb8d19d7bc8` 与交接头 `96039d7d2e7532e12b72c187a2b3231cf6ae351b` 已纳入） |
 | 所属整卡 | `p3-r08-et-remediation.md`（P3-R08），本 harness 独占 ET-G05 |
-| 独审 | **未做** —— 由另一位 agent 从冻结提交自行复跑（见文末"独审清单"），修复其发现后方可交接通过 |
-| 分支 / PR | `codex/s6-p3-r08-et-remediation`（候选推入，无独立 PR；由 ROOT 签收协调合并） |
-| 是否已入主线 | **否**（等待 ROOT 签收） |
+| 独审 | 总控独立审查、同版公开入口和正式双平台验收通过。见 [接收复验](independent-owner-acceptance.json)。 |
+| 分支 / PR | 作者分支保持原样；独立接收方 `codex/s6-et-g05-owner-repair`，[正式 PR #7](https://github.com/zhengcb81/earnings-transcripts/pull/7)。 |
+| 是否已入主线 | 已合入 `main` 的 `fa245a0cfdd72d044e3413f20f69d83e8682e418`。 |
+
+
+## 正式接收复验
+
+作者候选的公开工具可将只剩标题、登录表单附近的提示当作电话会正文；第一个隐藏或导航内的文章还会挡掉真实文章，引入误拒和误取。接收方从同一份 DOM 区分标题、可见范围以及有密码表单或 aria 所属证据的局部界面内容。保留真实发言、原始字节、归档期次、旧金样和原作业复用。短文本阈值只提供诊断。
+
+最终候选 `e3fcb0b3c984f84f8da064d335737ea1cabd4855` 从安装的实体 wheel 和独立根运行公开工具，验证七个正反例；定向测试 425 项通过。有效大小依旧由既有预算负责。局部 UI 判断不对普通公司的正文进行词表筛选。[正式 Windows/Linux CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/46989898835) · [独立接收复验](independent-owner-acceptance.json)
 
 ## 台账要求 → 实际实现
 
