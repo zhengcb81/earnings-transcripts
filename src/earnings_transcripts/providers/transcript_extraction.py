@@ -91,7 +91,8 @@ _MARKUP_PREFIX_RE = re.compile(r"<[a-zA-Z/?!]")
 _CREDENTIAL_PROMPT_RE = re.compile(
     r"^(?:this (?:article|content|material) is unavailable[.!]\s*)?"
     r"(?:(?:please|you must)\s+)?"
-    r"(?:(?:log|sign)[ -]?in|visit (?:your )?account|access your account)\b",
+    r"(?:(?:log|sign)[ -]?in(?=$|[.!?]|\s+(?:to|before|with|for|and|below)\b)"
+    r"|visit (?:your )?account\b|access your account\b)",
     re.IGNORECASE,
 )
 
@@ -181,16 +182,18 @@ def _metadata_marks_ui(tag: Tag) -> bool:
     return False
 
 
-def _is_droppable(tag: Tag) -> bool:
-    if tag.name in _NON_CONTENT_TAGS:
-        return True
+def _is_hidden(tag: Tag) -> bool:
     if tag.has_attr("hidden"):
         return True
     aria_hidden = tag.get("aria-hidden")
     if isinstance(aria_hidden, str) and aria_hidden.strip().lower() == "true":
         return True
     style = tag.get("style")
-    if isinstance(style, str) and _HIDDEN_STYLE_RE.search(style):
+    return isinstance(style, str) and _HIDDEN_STYLE_RE.search(style) is not None
+
+
+def _is_droppable(tag: Tag) -> bool:
+    if tag.name in _NON_CONTENT_TAGS or _is_hidden(tag):
         return True
     role = tag.get("role")
     if isinstance(role, str) and set(role.lower().split()) & _ROLE_TOKENS:
@@ -250,10 +253,14 @@ def _credential_copy(soup: BeautifulSoup, visibility: _DocumentVisibility) -> se
     forms: dict[int, Tag] = {}
     for field in soup.find_all("input"):
         kind = field.get("type")
-        if isinstance(kind, str) and kind.casefold() == "password":
-            form = field.find_parent("form")
-            if form is not None:
-                forms[id(form)] = form
+        if not isinstance(kind, str) or kind.casefold() != "password" or _is_hidden(field):
+            continue
+        for parent in field.parents:
+            if _is_hidden(parent):
+                break
+            if parent.name == "form":
+                forms[id(parent)] = parent
+                break
     for form in forms.values():
         panel = form.parent
         if not isinstance(panel, Tag) or not visibility.exposed(panel):
@@ -394,15 +401,23 @@ def extract(page: bytes) -> ExtractionResult:
 
     # A scoped article may supply its own title, while a document title
     # outside the main region still applies to that region's body headings.
+    first_heading, document_title = headings[0]
+    title_by_owner = {id(heading): value for heading, value in headings}
+    layout_header = first_heading.find_parent("header")
     for region, fallback_diagnostic in _readable_roots(soup, visibility, set(region_titles)):
-        title = headings[0][1]
-        if fallback_diagnostic == DIAG_FALLBACK_ARTICLE:
-            title = region_titles.get(id(region), title)
-        excluded = chrome | {id(heading) for heading, value in headings if value == title}
         runs = []
         state: dict[str, bool] = {}
-        _collect_runs(region, region, not visibility.exposed(region), runs, state, visibility, excluded)
-        paragraphs = _paragraphs(runs)
+        _collect_runs(region, region, not visibility.exposed(region), runs, state, visibility, chrome)
+        leading_owner = next((token for token, _, text in runs if text.strip()), None)
+        title = document_title
+        # A title at the beginning of a semantic article or main can
+        # displace a site header. A standalone document heading still
+        # owns the title over a distinct speaker heading inside main.
+        if (fallback_diagnostic == DIAG_FALLBACK_ARTICLE
+                or region.name == "main" and layout_header is not None):
+            title = title_by_owner.get(leading_owner, title)
+        title_ids = {token for token, value in title_by_owner.items() if value == title}
+        paragraphs = _paragraphs([run for run in runs if run[0] not in title_ids])
         body = "\n\n".join(paragraphs).strip()
         if body:
             break

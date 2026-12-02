@@ -398,6 +398,44 @@ def test_candidate_keeps_legitimate_short_body_next_to_credential_panel(monkeypa
     assert "short_transcript_warning" in result["extraction_diagnostics"]
 
 
+def test_candidate_hidden_login_never_excludes_normal_copy(monkeypatch):
+    title = "ACME Q4 1999 Earnings Call"
+    body = "Sign-in is now optional and subscriber churn fell."
+    page = (
+        f"<main><h1>{title}</h1><p>{body}</p>"
+        "<form hidden><input type=password></form></main>"
+    ).encode()
+    session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, page)})
+    _, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+    assert result["status"] == "fetched"
+    assert result["content_utf8"] == body
+
+
+def test_candidate_owned_main_title_precedes_body_and_ignores_page_header(monkeypatch):
+    title = "ACME Q4 1999 Earnings Call"
+    body = "We opened three stores."
+    page = (
+        f"<header><h1>Business news</h1></header><main><h1>{title}</h1>"
+        f"<p>{body}</p></main>"
+    ).encode()
+    session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, page)})
+    _, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+    assert result["status"] == "fetched"
+    assert result["title"] == title
+    assert result["content_utf8"] == body
+
+
+def test_candidate_external_title_keeps_distinct_speaker_heading(monkeypatch):
+    title = "ACME Q4 1999 Earnings Call"
+    body = "We opened three stores."
+    page = f"<h1>{title}</h1><main><h1>Operator</h1><p>{body}</p></main>".encode()
+    session = FakeSession({Q4_1999_URL: FakeResponse(Q4_1999_URL, page)})
+    _, result = _run_tool(monkeypatch, session, _archival_candidate_request())
+    assert result["status"] == "fetched"
+    assert result["title"] == title
+    assert result["content_utf8"] == f"Operator\n\n{body}"
+
+
 def test_batch_entry_downloads_1999q4_and_reruns_without_refetch(
     monkeypatch, tmp_path
 ):
