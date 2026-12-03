@@ -119,8 +119,11 @@
 
 ## 推送与安全门记录
 
-- 分支已推送：`codex/s6-g8-et-intent` → origin（首次推送于 `c49c8fb`，修复后强推/追加推送见 git log）。
-  PR 创建地址：https://github.com/zhengcb81/earnings-transcripts/pull/new/codex/s6-g8-et-intent
+- **分支与 SHA**：`codex/s6-g8-et-intent`，基线 `569528fa`，三个提交：
+  `c49c8fb`（ET-G01/G02 主体）、`1057279`（S1/S2 测试构造过扫描器）、`689aa0f`（全量用例回合 + 卡片核对修复：优先级、list 通道、观测投影、零额度用例）。
+- **PR #9 已创建**：https://github.com/zhengcb81/earnings-transcripts/pull/9（head `codex/s6-g8-et-intent` → base `main`，正文含旧/新对照表）。
+- **独立复核（卡内要求）**：首次启动因 Token Plan 配额失败；已重试并在冻结工区
+  `C:/Temp/s6a/g8-review2`（`689aa0f`）运行中，结论与任何修复将在完成后补记本节。
 - Mimosa git 门（L3 深度项目审计）拦截过两次：其扫描对象是**母检出工作树**
   （`Projects/earnings-transcripts/earnings-transcripts`），两条 high 均为母树既有测试构造
   （S1 的 `exec(compile(...))` 假文件名回溯、S2 的合成凭据形字符串）。
