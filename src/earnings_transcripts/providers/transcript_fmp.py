@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl, urlparse
 import requests
 
 from ..contracts.transcript_contracts import FMP_ALLOWED_HOST, FMP_RECORD_KEY_PREFIX, MAX_FMP_RESPONSE_BYTES
-from ..contracts.transcript_preflight import build_result
+from ..contracts.transcript_preflight import build_result, is_valid_ticker
 from .transcript_provider_transport import (
     _DeadlineExceeded,
     _PayloadTooLarge,
@@ -221,19 +221,30 @@ def _call_time(value: str) -> tuple[date, str]:
         raise _ProvenanceRejected() from exc
 
 
-def _fmp_records(data, *, ticker: str, period: tuple[int, int], deadline: float) -> list[_FMPRecord]:
+def _fmp_records(
+    data: list[Any],
+    *,
+    ticker: str,
+    period: tuple[int, int],
+    deadline: float,
+    select_by_scope: bool,
+) -> list[_FMPRecord]:
     records = []
     for index, item in enumerate(data):
         if time.monotonic() > deadline:
             raise _DeadlineExceeded()
         if not isinstance(item, dict):
             raise _ProvenanceRejected()
-        symbol = item.get("symbol")
+        raw_symbol = item.get("symbol")
+        symbol = raw_symbol.strip().upper() if isinstance(raw_symbol, str) else ""
+        observed_period = _fmp_period(item)
         observed_date = item.get("date")
         raw_content = item.get("content")
-        if (not isinstance(symbol, str) or symbol.strip().upper() != ticker
-                or _fmp_period(item) != period
+        if (not is_valid_ticker(symbol) or observed_period is None
                 or not isinstance(observed_date, str) or not isinstance(raw_content, str)):
+            raise _ProvenanceRejected()
+        unrelated = symbol != ticker or observed_period != period
+        if unrelated and not select_by_scope:
             raise _ProvenanceRejected()
         call_date, observed_time = _call_time(observed_date)
         content = raw_content.replace("\r\n", "\n").replace("\r", "\n").strip()
@@ -243,8 +254,11 @@ def _fmp_records(data, *, ticker: str, period: tuple[int, int], deadline: float)
             encoded = content.encode("utf-8")
         except UnicodeEncodeError as exc:
             raise _ProviderFailure() from exc
-        records.append(_FMPRecord(index, call_date, observed_time, content,
-                                  hashlib.sha256(encoded).hexdigest(), len(encoded)))
+        # Only an independently parsed complete row can be an unrelated
+        # sibling. Its position stays part of the unchanged carrier.
+        if not unrelated:
+            records.append(_FMPRecord(index, call_date, observed_time, content,
+                                      hashlib.sha256(encoded).hexdigest(), len(encoded)))
     return records
 
 
@@ -271,22 +285,15 @@ def fetch_fmp_transcript(
         raise _ProviderFailure() from exc
     if not isinstance(data, list):
         raise _ProviderFailure()
-    if not data:
-        return build_result(
-            request_id,
-            "not_found",
-            provider="fmp",
-            result_schema=result_schema,
-            fiscal_period=f"{normalized['fiscal_year']}-Q{normalized['fiscal_quarter']}",
-            candidate_count=0,
-        )
-
     ticker = normalized["ticker"]
     expected_period = (normalized["fiscal_year"], normalized["fiscal_quarter"])
-    matches = _fmp_records(data, ticker=ticker, period=expected_period, deadline=deadline)
     selection = normalized.get("fmp_record_selection")
     fiscal_period = f"{expected_period[0]}-Q{expected_period[1]}"
     envelope = {"provider": "fmp", "result_schema": result_schema, "fiscal_period": fiscal_period}
+    matches = _fmp_records(data, ticker=ticker, period=expected_period, deadline=deadline,
+                           select_by_scope=selection is not None)
+    if not matches:
+        return build_result(request_id, "not_found", candidate_count=0, **envelope)
     if selection is None and len(matches) > 1:
         return build_result(
             request_id, "ambiguous", candidate_count=len(matches), **envelope,

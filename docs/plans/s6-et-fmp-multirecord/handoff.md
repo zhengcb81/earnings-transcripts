@@ -7,7 +7,7 @@ ET 侧代码在 `codex/s6-et-fmp-multirecord`。基线 `c54d5d3`。验收以交�
 - `earnings-transcript-request/1` 原接口新增可选 `fmp_record_selection` 对象。空对象选择截止日内唯一的有效记录，`{"key":"fmp-record/1:<sha256>"}` 使用已知的记录键。旧请求不传此字段，沿用此前回执结构。
 - `earnings-transcript-result/2` 继续通过 `--include-source-payload` 返回原始响应和 SHA。新请求在 `fetched` 时返回 `selected_record`，在真正歧义时返回 `candidate_records` 及同一份原始捕获。消费方可以留存后做本地选择，避免再次请求和付费。
 - 描述对象包含 `key`、零起始 `index`、直接成员的 `pointer`（如 `/1/content`）、`call_date`、`observed_time`、`canonical_content_sha256`、`content_bytes`。记录键散列 UTF-8 紧凑 JSON 数组 `[ticker, year, quarter, observed_time, canonical_content_sha256]`。股票代码规范成大写，期次为整数；时间保留是否含偏移。详细见 [README](../../../README.md)。
-- 股票、期次和日期检查前后一致。冲突的期次字段、未匹配股票、重复 JSON 键、响应中暴露凭据不作为选中的来源。电话会日用于排除之后才举行的电话会；公开日和历史可得性继续未知。
+- 股票、期次和日期检查前后一致。新接口把已明确证明不相关且格式完整的行仅保留为原始数组中的邻行。冲突的期次字段、无效日期、重复 JSON 键、响应中暴露凭据仍导致验真失败。电话会日用于排除之后才举行的电话会；公开日和历史可得性继续未知。
 
 ## CWP 接线
 
@@ -20,4 +20,4 @@ python -B -m pytest -q tests/test_fmp_record_selection.py tests/test_transcript_
 python -B tests/generate_transcript_goldens.py --check
 ```
 
-Windows 无窗隔离执行 151 项及 10 份历史 golden 通过。CLI 工作者用离线传输，断言两种结果下都只读取一次、原字节及计量一致、无翻译处理，且工作者临时目录清理。尚待总控独审和跨仓冷读验收。
+Windows 无窗隔离执行 156 项通过，旧接口的 10 份历史 golden 逐一匹配。CLI 工作者用离线传输，断言两种结果下都只读取一次、原字节及计量一致、无翻译处理，且工作者临时目录清理。尚待总控对回修源码复审和跨仓冷读验收。

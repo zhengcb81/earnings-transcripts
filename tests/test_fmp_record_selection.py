@@ -100,12 +100,35 @@ def test_equivalent_rows_preserve_one_logical_candidate_and_legacy_wire():
 
 
 @pytest.mark.parametrize("foreign", (
-    {"symbol": "OTHER"}, {"quarter": "Q2"}, {"year": 2025},
+    {"symbol": "OTHER"}, {"period": "Q2"}, {"year": 2025},
 ))
-def test_wrong_scope_never_enters_a_selected_capture(foreign):
+def test_proved_unrelated_row_never_displaces_the_exact_record(foreign):
     row = _row("2026-07-20", label="Exact call")
-    _, result = _call([row, {**row, **foreign}], selector={})
+    raw, result = _call([{**row, **foreign}, row], selector={})
+    assert result["status"] == "fetched"
+    assert result["selected_record"]["pointer"] == "/1/content"
+    _assert_capture(raw, result)
+    _, legacy = _call([{**row, **foreign}, row])
+    assert legacy["status"] == "provenance_rejected"
+    _, no_exact = _call([{**row, **foreign}], selector={})
+    assert no_exact["status"] == "not_found" and no_exact["candidate_count"] == 0
+
+
+@pytest.mark.parametrize("invalid", (
+    {"quarter": "Q2"}, {"date": "2026-7-2"}, {"symbol": "/unknown"},
+    {"symbol": "OTHER", "year": ""},
+))
+def test_unproved_record_scope_never_enters_a_selected_capture(invalid):
+    row = _row("2026-07-20", label="Exact call")
+    _, result = _call([row, {**row, **invalid}], selector={})
     assert result["status"] == "provenance_rejected"
+    assert "provider_payload_base64" not in result and "selected_record" not in result
+
+
+def test_malformed_exact_content_does_not_borrow_another_rows_body():
+    row = _row("2026-07-20", label="Exact call")
+    _, result = _call([row, {**row, "content": "  "}], selector={})
+    assert result["status"] == "provider_error"
     assert "provider_payload_base64" not in result and "selected_record" not in result
 
 

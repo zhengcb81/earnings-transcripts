@@ -406,7 +406,8 @@ def test_fmp_record_selection_uses_one_real_supervised_worker_capture(monkeypatc
     monkeypatch.chdir(tmp_path)
     old = json.loads(fmp_payload(date="2026-07-20 17:00:00"))[0]
     new = json.loads(fmp_payload(date="2026-07-22T17:00:00-04:00"))[0]
-    original = json.dumps([new, old]).encode()
+    foreign = json.loads(fmp_payload(symbol="OTHER", date="2026-07-18"))[0]
+    original = json.dumps([foreign, new, old]).encode()
     calls_file = tmp_path / "calls.jsonl"
     temp_root = tmp_path / "rt"
     temp_root.mkdir()
@@ -429,11 +430,11 @@ def test_fmp_record_selection_uses_one_real_supervised_worker_capture(monkeypatc
     assert result["provider_payload_sha256"] == hashlib.sha256(original).hexdigest()
     assert base64.b64decode(result["provider_payload_base64"], validate=True) == original
     if status == "fetched":
-        assert result["selected_record"]["pointer"] == "/1/content"
+        assert result["selected_record"]["pointer"] == "/2/content"
         assert result["publication_date"] is None and result["as_of_cutoff_verified"] is False
     else:
         assert "selected_record" not in result
-        assert {record["pointer"] for record in result["candidate_records"]} == {"/0/content", "/1/content"}
+        assert {record["pointer"] for record in result["candidate_records"]} == {"/1/content", "/2/content"}
     assert usage["usage_complete"]
     assert usage["usage"]["requests_used"] == 1
     assert usage["usage"]["response_bytes_used"] == len(original)
