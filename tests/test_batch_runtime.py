@@ -271,7 +271,9 @@ def test_usage_validation_exits_2(tmp_path, monkeypatch, capsys):
     cases = [
         ["--periods", "2025Q4,garbage", "--output", str(tmp_path / "a")],
         ["--periods", "2025Q4", "--quarters", "2", "--output", str(tmp_path / "b")],
-        ["--max-requests", "0", "--periods", "2025Q4", "--output", str(tmp_path / "c")],
+        # ET-G01/ET-G02: an explicit zero request budget is a named limit, so
+        # only a negative request count is a usage error now.
+        ["--max-requests", "-1", "--periods", "2025Q4", "--output", str(tmp_path / "c")],
         ["--max-seconds", "0", "--periods", "2025Q4", "--output", str(tmp_path / "d")],
         ["--list", "--dry-run", "--periods", "2025Q4", "--output", str(tmp_path / "e")],
     ]
@@ -421,7 +423,6 @@ def test_expired_batch_budget_starts_no_worker(tmp_path):
         {
             "ticker": "ACME", "exchange": "nyse", "as_of_date": "2026-09-30",
             "request_id": "zero-budget-1", "timeout_seconds": 1,
-            "download_authorized": True,
         },
     )
     assert outcome is None

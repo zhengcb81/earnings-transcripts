@@ -43,7 +43,6 @@ def list_payload(**overrides: Any) -> dict[str, Any]:
         "as_of_date": "2026-09-30",
         "request_id": "budget-list-001",
         "timeout_seconds": 10,
-        "download_authorized": True,
     }
     payload.update(overrides)
     return payload

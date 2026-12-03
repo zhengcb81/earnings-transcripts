@@ -59,7 +59,11 @@ def step_id(request: Any, operation: str) -> str:
 
 
 def public_request(request: Any) -> dict[str, Any]:
-    """Return only typed request fields sufficient to reproduce its selection and budget."""
+    """Return only typed request fields sufficient to reproduce its selection and budget.
+
+    ET-G01: the removed download field is not projected — a legacy request may
+    still carry it, but it names nothing and never belongs to an observation.
+    """
     if not isinstance(request, Mapping):
         return {}
     result = {}
@@ -70,8 +74,6 @@ def public_request(request: Any) -> dict[str, Any]:
     for name in ("fiscal_year", "fiscal_quarter", "timeout_seconds", "max_body_bytes", "max_response_bytes"):
         if type(request.get(name)) is int:
             result[name] = request[name]
-    if type(request.get("download_authorized")) is bool:
-        result["download_authorized"] = request["download_authorized"]
     return result
 
 

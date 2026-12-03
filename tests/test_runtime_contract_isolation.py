@@ -473,7 +473,6 @@ def test_fetch_preflight_is_provider_import_free():
             "fiscal_quarter": 3,
             "as_of_date": "2026-07-30",
             "provider": "fmp",
-            "download_authorized": True,
             "timeout_seconds": 10,
             "max_body_bytes": 1000000,
         }

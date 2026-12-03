@@ -11,9 +11,8 @@ ET-G02: the public free source is available by default. A caller that does not
 want network work asks for a different operation or a different provider; it
 does not have to switch a provider off. The one place that decides which
 sources are available is :func:`provider_settings_from_sources` — the command's
-own explicit switch wins, then the environment, then the configuration file,
-then the application instance's own pinned pair, and finally the built-in
-default.
+own explicit switch wins, then the environment, then the application instance's
+pinned pair, then the configuration file, and finally the built-in default.
 """
 
 from __future__ import annotations
@@ -87,9 +86,13 @@ def provider_settings_from_sources(
     """Resolve the one provider availability pair of a run.
 
     Precedence: the command's own explicit switch, then the environment, then
-    the configuration file, then the application instance's own pinned pair,
-    then the built-in default (the free public source is on, the paid source is
-    on and still needs its own credential).
+    the application instance's pinned pair when it pins one, then the
+    configuration file, then the built-in default (the free public source is
+    on, the paid source is on and still needs its own credential). A composed
+    application that pins a pair owns its availability and its configuration
+    file does not override it; the public commands leave the pin unset, so
+    their users' configuration file decides between the environment and the
+    default.
     """
     environment = os.environ if env is None else env
     configuration = config if isinstance(config, Mapping) else {}
@@ -103,7 +106,7 @@ def provider_settings_from_sources(
     fmp_config = parse_provider_flag(_config_flag(providers, PAID_PROVIDER))
 
     motley_fool = pinned.motley_fool_enabled
-    if fool_config is not None:
+    if base is None and fool_config is not None:
         motley_fool = fool_config
     if fool_env is not None:
         motley_fool = fool_env
@@ -111,7 +114,7 @@ def provider_settings_from_sources(
         motley_fool = False
 
     fmp = pinned.fmp_enabled
-    if fmp_config is not None:
+    if base is None and fmp_config is not None:
         fmp = fmp_config
     if fmp_env is not None:
         fmp = fmp_env

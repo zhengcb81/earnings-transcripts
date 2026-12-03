@@ -118,7 +118,6 @@ def _request(
         "fiscal_quarter": fiscal_quarter,
         "as_of_date": as_of_date,
         "provider": "fmp",
-        "download_authorized": True,
         "timeout_seconds": timeout_seconds,
         "max_body_bytes": 1000000,
     }

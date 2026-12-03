@@ -193,7 +193,8 @@ class BatchApplication:
 
     ``provider_settings`` left unset means "resolve from the environment, this
     configuration file and this command's own switch" — the one place that
-    decides which sources are available.
+    decides which sources are available. An explicit value pins the
+    availability and the configuration file does not override it.
     """
 
     read_config: Callable[[], dict]

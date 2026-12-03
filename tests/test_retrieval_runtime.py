@@ -312,7 +312,6 @@ def list_params(**overrides: Any) -> dict[str, Any]:
         "as_of_date": "2026-09-30",
         "request_id": "rt-list-001",
         "timeout_seconds": 10,
-        "download_authorized": True,
     }
     params.update(overrides)
     return params

@@ -229,6 +229,29 @@ def test_the_configuration_switch_is_used_when_nothing_else_says_otherwise():
     assert settings.motley_fool_enabled is False
 
 
+def test_a_pinned_instance_owns_its_availability_over_the_configuration():
+    """A composed application that pins a pair is not overridden by a file."""
+    settings = provider_settings_from_sources(
+        env={},
+        config={"providers": {"motley_fool": {"enabled": True}}},
+        base=ProviderSettings(motley_fool_enabled=False),
+    )
+    assert settings.motley_fool_enabled is False
+    settings = provider_settings_from_sources(
+        env={},
+        config={"providers": {"motley_fool": {"enabled": False}}},
+        base=ProviderSettings(motley_fool_enabled=True),
+    )
+    assert settings.motley_fool_enabled is True
+    # The environment and the command switch still speak above the pin.
+    settings = provider_settings_from_sources(
+        env={ENV_MOTLEY_FOOL_ENABLED: "0"},
+        config={},
+        base=ProviderSettings(motley_fool_enabled=True),
+    )
+    assert settings.motley_fool_enabled is False
+
+
 def test_an_absent_configuration_keeps_the_default():
     settings = provider_settings_from_sources(env={}, config={})
     assert settings == DEFAULT_PROVIDER_SETTINGS

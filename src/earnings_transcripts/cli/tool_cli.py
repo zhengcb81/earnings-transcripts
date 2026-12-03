@@ -188,10 +188,10 @@ def write_usage_receipt(
 class TranscriptTool:
     """Capabilities supplied once for this application instance.
 
-    ``provider_settings`` left unset means "resolve from the environment and
-    this command's own switch" — the one place that decides which sources are
-    available. An explicit instance value is the base of that resolution, so a
-    composed application can still pin the availability it was built with.
+    ``provider_settings`` left unset means "resolve from the environment,
+    this configuration file and this command's own switch" — the one place
+    that decides which sources are available. An explicit instance value pins
+    the availability and the configuration file does not override it.
     """
 
     provider_settings: ProviderSettings | None = None
