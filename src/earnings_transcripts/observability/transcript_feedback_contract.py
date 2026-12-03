@@ -79,6 +79,7 @@ REASON_STATUS = {
     "byte_limit": "content_too_large",
     # period and cutoff
     "call_after_as_of": "not_found",
+    "selected_record_not_found": "not_found",
     "publication_after_as_of": "not_found",
     # batch-only period resolution
     "need_explicit_periods": "period_unresolved",

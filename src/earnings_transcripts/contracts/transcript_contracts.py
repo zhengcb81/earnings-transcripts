@@ -25,3 +25,4 @@ MAX_SOURCE_PAYLOAD_RESULT_BYTES = 24 * 1024 * 1024
 MIN_CONTENT_CHARS = 200
 ALLOWED_HOST = "www.fool.com"
 FMP_ALLOWED_HOST = "financialmodelingprep.com"
+FMP_RECORD_KEY_PREFIX = "fmp-record/1:"

@@ -16,7 +16,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from .transcript_contracts import REQUEST_SCHEMA, RESULT_SCHEMA
+from .transcript_contracts import FMP_RECORD_KEY_PREFIX, REQUEST_SCHEMA, RESULT_SCHEMA
 from .transcript_provider_settings import (
     EXCHANGES,
     ProviderSettings,
@@ -33,6 +33,7 @@ __all__ = [
 ]
 
 _TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.-]{0,14}$")
+_FMP_RECORD_KEY = re.compile(re.escape(FMP_RECORD_KEY_PREFIX) + r"[0-9a-f]{64}")
 
 
 def is_valid_ticker(ticker: str) -> bool:
@@ -64,6 +65,7 @@ def validate_request(value: Any) -> dict[str, Any]:
     if not required.issubset(value) or set(value) - required - {
         "max_cost_usd",
         "max_response_bytes",
+        "fmp_record_selection",
     }:
         raise InvalidRequest()
     if value["schema_version"] != REQUEST_SCHEMA:
@@ -105,6 +107,14 @@ def validate_request(value: Any) -> dict[str, Any]:
         raise InvalidRequest()
     if not isinstance(value["provider"], str) or not value["provider"]:
         raise InvalidRequest()
+    if "fmp_record_selection" in value:
+        selection = value["fmp_record_selection"]
+        if value["provider"] != "fmp" or not isinstance(selection, dict) or set(selection) - {"key"}:
+            raise InvalidRequest()
+        if "key" in selection:
+            key = selection["key"]
+            if not isinstance(key, str) or _FMP_RECORD_KEY.fullmatch(key) is None:
+                raise InvalidRequest()
     if type(value["download_authorized"]) is not bool:
         raise InvalidRequest()
     if (
