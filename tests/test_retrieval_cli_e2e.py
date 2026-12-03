@@ -9,6 +9,7 @@ real provider is contacted, and no test may construct a translator.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -397,3 +398,45 @@ def test_w06_cutoff_diagnostic_and_actual_usage_survive_real_worker(monkeypatch,
         assert all(not envelope["translator_loaded"] for envelope in envelopes(calls_file))
         assert list(temp_root.iterdir()) == []
         assert E2E_KEY not in out + err
+
+
+@pytest.mark.parametrize("as_of, status", [("2026-07-21", "fetched"), ("2026-07-22", "ambiguous")])
+def test_fmp_record_selection_uses_one_real_supervised_worker_capture(monkeypatch, tmp_path, as_of, status):
+    forbid_translator(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    old = json.loads(fmp_payload(date="2026-07-20 17:00:00"))[0]
+    new = json.loads(fmp_payload(date="2026-07-22T17:00:00-04:00"))[0]
+    original = json.dumps([new, old]).encode()
+    calls_file = tmp_path / "calls.jsonl"
+    temp_root = tmp_path / "rt"
+    temp_root.mkdir()
+    request = make_request(
+        ticker="MSFT", exchange="nasdaq", fiscal_quarter=3, provider="fmp", as_of_date=as_of,
+    )
+    request["fmp_record_selection"] = {}
+    spec = fake_spec(
+        {FMP_URL: FakeResponse(FMP_URL, original, content_type="application/json")},
+        calls_file=calls_file,
+    )
+    rc, out, err = run_tool(
+        monkeypatch, ["--request-stdin", "--include-source-payload", "--report-usage"],
+        request, spec=spec, temp_root=temp_root,
+    )
+    assert rc == 0 and E2E_KEY not in out + err
+    result, usage = json.loads(out), json.loads(err)
+    assert result["schema_version"] == "earnings-transcript-result/2"
+    assert result["status"] == status
+    assert result["provider_payload_sha256"] == hashlib.sha256(original).hexdigest()
+    assert base64.b64decode(result["provider_payload_base64"], validate=True) == original
+    if status == "fetched":
+        assert result["selected_record"]["pointer"] == "/1/content"
+        assert result["publication_date"] is None and result["as_of_cutoff_verified"] is False
+    else:
+        assert "selected_record" not in result
+        assert {record["pointer"] for record in result["candidate_records"]} == {"/0/content", "/1/content"}
+    assert usage["usage_complete"]
+    assert usage["usage"]["requests_used"] == 1
+    assert usage["usage"]["response_bytes_used"] == len(original)
+    assert len(get_urls(calls_file)) == 1
+    assert all(not record["translator_loaded"] for record in envelopes(calls_file))
+    assert not list(temp_root.iterdir())
