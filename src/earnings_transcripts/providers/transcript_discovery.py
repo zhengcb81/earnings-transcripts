@@ -64,7 +64,6 @@ def list_transcript_candidates(
     as_of_date: str,
     request_id: str,
     timeout_seconds: int = 30,
-    download_authorized: bool = True,
     session_factory: Callable[[], requests.Session] = requests.Session,
     provider_settings: ProviderSettings = DEFAULT_PROVIDER_SETTINGS,
 ) -> dict[str, Any]:
@@ -84,7 +83,6 @@ def list_transcript_candidates(
         or len(request_id) > 128
         or type(timeout_seconds) is not int
         or timeout_seconds < 1
-        or type(download_authorized) is not bool
     ):
         result.update(status="invalid_request", error_code="request_schema")
         return result
@@ -92,12 +90,9 @@ def list_transcript_candidates(
     try:
         as_of = date.fromisoformat(as_of_date)
         if as_of.isoformat() != as_of_date:
-            raise ValueError(as_of_date)
+            raise ValueError(as_of)
     except (TypeError, ValueError):
         result.update(status="invalid_request", error_code="request_schema")
-        return result
-    if not download_authorized:
-        result["status"] = "not_authorized"
         return result
     if not provider_settings.motley_fool_enabled:
         result.update(status="unavailable", error_code="provider_disabled")
@@ -136,9 +131,9 @@ def discover_transcripts(
 ) -> dict[str, Any]:
     """Discover exact-period Motley Fool candidates without fetching transcript pages.
 
-    This is the safe first phase for an orchestrator that must authorize the
-    selected candidate before requesting its body. Listing-page access still
-    requires the caller's discovery rights decision and both download gates.
+    This is the safe first phase for an orchestrator that must select the
+    candidate before requesting its body. ET-G01: the discovery command is
+    itself the intent; no request field can refuse it any more.
     """
     request_id = request.get("request_id") if isinstance(request, dict) else None
     try:
@@ -152,13 +147,6 @@ def discover_transcripts(
         )
     request_id = normalized["request_id"]
     provider = normalized["provider"]
-    if not normalized["download_authorized"]:
-        return build_result(
-            request_id,
-            "not_authorized",
-            provider=provider,
-            result_schema=DISCOVERY_RESULT_SCHEMA,
-        )
     gate = check_provider_request(
         request_id,
         provider,

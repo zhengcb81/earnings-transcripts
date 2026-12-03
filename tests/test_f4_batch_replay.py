@@ -113,11 +113,15 @@ DRIVER = (
     "from tests.worker_fixture import fixture_worker\n"
     "from tests.test_f4_batch_replay import BATCH_LAUNCHER\n"
     "from src.earnings_transcripts.providers.transcript_api import ProviderSettings\n"
-    "settings = (\n"
-    "    ProviderSettings(motley_fool_enabled=True)\n"
-    "    if sys.argv[3] == 'fool'\n"
-    "    else ProviderSettings()\n"
-    ")\n"
+    "# ET-G02: the free source is on by default; 'disabled' turns it off\n"
+    "# explicitly, 'fool' pins it on and 'default' uses the built-in default.\n"
+    "mode = sys.argv[3]\n"
+    "if mode == 'fool':\n"
+    "    settings = ProviderSettings(motley_fool_enabled=True)\n"
+    "elif mode == 'disabled':\n"
+    "    settings = ProviderSettings(motley_fool_enabled=False)\n"
+    "else:\n"
+    "    settings = ProviderSettings()\n"
     "code = run_batch_with_fixtures(\n"
     "    sys.argv[4:],\n"
     "    _provider_settings=settings,\n"
@@ -1237,15 +1241,16 @@ def test_fool_period_without_candidate_is_a_local_empty_item(short_root):
     )
 
 
-def test_default_fool_refusal_is_a_zero_request_item(short_root):
-    """Fool is off in the production defaults: an ordinary ``--source fool``
-    start is a named refusal that sends no request."""
+def test_explicitly_disabled_fool_refusal_is_a_zero_request_item(short_root):
+    """ET-G02: an ordinary ``--source fool`` start with the free source turned
+    off is a named refusal that sends no request."""
     case = new_case(short_root, "fool-disabled")
     calls = case / "calls.jsonl"
     completed = run_batch(
         case,
         fool_argv(case / "out", "--periods", "2026Q2"),
         batch_spec(calls_file=calls),
+        mode="disabled",
     )
 
     assert completed.returncode == 1

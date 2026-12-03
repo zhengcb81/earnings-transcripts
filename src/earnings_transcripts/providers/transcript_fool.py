@@ -261,7 +261,6 @@ def validate_candidate_fetch_request(
         "fiscal_quarter",
         "as_of_date",
         "provider",
-        "download_authorized",
         "timeout_seconds",
         "max_body_bytes",
         "candidate",
@@ -270,7 +269,11 @@ def validate_candidate_fetch_request(
     if (
         not isinstance(value, dict)
         or not top_level_fields.issubset(value)
-        or set(value) - top_level_fields - {"max_response_bytes"}
+        or set(value)
+        - top_level_fields
+        # ET-G01: the removed download gate. A legacy candidate request may
+        # still carry it; the value is ignored, never a decision.
+        - {"max_response_bytes", "download_authorized"}
     ):
         raise InvalidRequest()
     if value["schema_version"] != CANDIDATE_FETCH_REQUEST_SCHEMA:

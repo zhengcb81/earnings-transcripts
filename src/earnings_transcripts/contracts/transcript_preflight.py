@@ -1,12 +1,16 @@
 """Pure request validation and provider gating for the transcript API.
 
 This module owns the decisions that must happen before any provider code or HTTP
-session exists: request schema/normalization, download authorization, provider
-availability, exchange support and the explicit cost ceiling. It is stdlib-only
-(plus the pure contracts/settings modules), so the public CLI can reject a
-request in the parent process without importing requests, BeautifulSoup, the
-extractor, or the provider implementation. ``transcript_api`` re-exports these
-names for existing internal callers.
+session exists: request schema/normalization, provider availability, exchange
+support and the explicit cost ceiling. It is stdlib-only (plus the pure
+contracts/settings modules), so the public CLI can reject a request in the
+parent process without importing requests, BeautifulSoup, the extractor, or the
+provider implementation. ``transcript_api`` re-exports these names for existing
+internal callers.
+
+ET-G01: there is no per-request download gate here any more. The command that
+asks for a transcript is the collection intent; a legacy ``download_authorized``
+field is accepted and ignored.
 """
 
 from __future__ import annotations
@@ -58,7 +62,6 @@ def validate_request(value: Any) -> dict[str, Any]:
         "fiscal_quarter",
         "as_of_date",
         "provider",
-        "download_authorized",
         "timeout_seconds",
         "max_body_bytes",
     }
@@ -66,6 +69,9 @@ def validate_request(value: Any) -> dict[str, Any]:
         "max_cost_usd",
         "max_response_bytes",
         "fmp_record_selection",
+        # ET-G01: the per-request download gate is gone. A legacy caller may
+        # still send the field; its value is ignored and never a decision.
+        "download_authorized",
     }:
         raise InvalidRequest()
     if value["schema_version"] != REQUEST_SCHEMA:
@@ -115,8 +121,6 @@ def validate_request(value: Any) -> dict[str, Any]:
             key = selection["key"]
             if not isinstance(key, str) or _FMP_RECORD_KEY.fullmatch(key) is None:
                 raise InvalidRequest()
-    if type(value["download_authorized"]) is not bool:
-        raise InvalidRequest()
     if (
         type(value["timeout_seconds"]) is not int
         or value["timeout_seconds"] < 1
@@ -147,16 +151,18 @@ def validate_request(value: Any) -> dict[str, Any]:
 def preflight_transcript_fetch(
     request: Any, *, result_schema: str, settings: ProviderSettings,
 ) -> dict[str, Any] | None:
-    """Validate the fetch contract/capability without key access or HTTP."""
+    """Validate the fetch contract/capability without key access or HTTP.
+
+    ET-G01: the request no longer carries a download gate. The command that
+    asks for a body is the collection intent; this gate only proves that the
+    named provider is available and inside the caller's cost ceiling.
+    """
     request_id = request.get("request_id") if isinstance(request, dict) else None
     try:
         normalized = validate_request(request)
     except InvalidRequest:
         return build_result(request_id, "invalid_request", result_schema=result_schema,
                             error_code="request_schema")
-    if not normalized["download_authorized"]:
-        return build_result(request_id, "not_authorized", provider=normalized["provider"],
-                            result_schema=result_schema)
     return check_provider_request(normalized["request_id"], normalized["provider"], operation="fetch",
                           result_schema=result_schema, settings=settings,
                           cost_limit=normalized["cost_limit"], exchange=normalized["exchange"])

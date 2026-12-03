@@ -1,7 +1,8 @@
 """Rebuild exact /2 CLI contract goldens with fake HTTP and a fixed test clock.
 
 No real provider is contacted. The Motley success case uses an explicit
-test-only provider setting; the production default stays disabled.
+test-only provider setting; the disabled case names its own turned-off
+setting, because ET-G02 enables the free source in the default settings.
 """
 from __future__ import annotations
 
@@ -147,6 +148,9 @@ def build_goldens() -> dict[str, bytes]:
             ],
             candidate_request_bytes,
             FakeSession({}),
+            # ET-G02: the free source is on by default; this golden is the
+            # explicitly turned-off path, so it names its own setting.
+            settings=transcript_api.ProviderSettings(motley_fool_enabled=False),
             expected_calls=0,
         )
         goldens["motley_candidate_v2.fetched_test_only.json"] = _run_cli(

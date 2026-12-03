@@ -33,11 +33,22 @@ def make_request(**updates):
         "fiscal_quarter": 2,
         "as_of_date": "2026-09-30",
         "provider": "motley_fool",
-        "download_authorized": True,
         "timeout_seconds": 10,
         "max_body_bytes": 1_000_000,
     }
     request.update(updates)
+    return request
+
+
+def make_legacy_request(**updates):
+    """A pre-ET-G01 request: the removed download field, true or false.
+
+    ET-G01 accepts the legacy field and ignores its value, so a caller that
+    still sends it keeps working.
+    """
+    legacy = {k: v for k, v in updates.items() if k != "download_authorized"}
+    request = make_request(**legacy)
+    request["download_authorized"] = updates.get("download_authorized", True)
     return request
 
 
@@ -204,16 +215,19 @@ def test_candidate_fetch_rejects_wrong_period_or_cross_host_before_network():
     assert session.calls == []
 
 
-def test_candidate_fetch_without_download_authorization_makes_no_network_call():
-    session = FakeSession({})
+def test_legacy_false_download_field_is_ignored_and_the_candidate_is_fetched():
+    """ET-G01: the removed field is legacy input, never a gate."""
+    session = FakeSession({Q2_URL: FakeResponse(Q2_URL, transcript_html())})
+    request = make_candidate_request()
+    request["download_authorized"] = False
     result = fetch_transcript_candidate(
-        make_candidate_request(download_authorized=False),
+        request,
         session_factory=lambda: session, provider_settings=ProviderSettings(motley_fool_enabled=True),
         include_source_payload=True,
     )
-    assert result["status"] == "not_authorized"
+    assert result["status"] == "fetched"
     assert result["schema_version"] == "earnings-transcript-result/2"
-    assert session.calls == []
+    assert len(session.calls) == 1
 
 
 def test_two_exact_period_candidates_are_ambiguous_and_neither_is_fetched():
@@ -234,13 +248,45 @@ def test_unknown_provider_fails_closed_without_network():
     assert session.calls == []
 
 
-def test_missing_authorization_fails_closed_without_network():
-    session = FakeSession({})
+def test_legacy_false_download_field_does_not_refuse_the_fetch():
+    """ET-G01: an old caller that still sends the field keeps working."""
+    session = FakeSession({
+        QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q2_URL)),
+        Q2_URL: FakeResponse(Q2_URL, transcript_html()),
+    })
     result = fetch_transcript(
-        make_request(download_authorized=False), session_factory=lambda: session, provider_settings=ProviderSettings(motley_fool_enabled=True)
+        make_legacy_request(download_authorized=False),
+        session_factory=lambda: session, provider_settings=ProviderSettings(motley_fool_enabled=True)
     )
-    assert result["status"] == "not_authorized"
-    assert session.calls == []
+    assert result["status"] == "fetched"
+    assert len(session.calls) == 2
+
+
+def test_request_without_the_removed_field_passes_the_preflight_gate():
+    """ET-G01: the gate is the provider, not a per-request boolean."""
+    from src.earnings_transcripts.contracts.transcript_preflight import (
+        preflight_transcript_fetch,
+    )
+    from src.earnings_transcripts.contracts.transcript_contracts import RESULT_SCHEMA
+
+    assert preflight_transcript_fetch(
+        make_request(), result_schema=RESULT_SCHEMA, settings=ProviderSettings()
+    ) is None
+
+
+def test_legacy_true_download_field_is_also_ignored():
+    """ET-G01: both historical values are accepted and mean nothing."""
+    from src.earnings_transcripts.contracts.transcript_preflight import (
+        preflight_transcript_fetch,
+    )
+    from src.earnings_transcripts.contracts.transcript_contracts import RESULT_SCHEMA
+
+    for legacy_value in (True, False):
+        assert preflight_transcript_fetch(
+            make_legacy_request(download_authorized=legacy_value),
+            result_schema=RESULT_SCHEMA,
+            settings=ProviderSettings(),
+        ) is None
 
 
 def test_non_fool_redirect_is_rejected_before_follow_up_request():
@@ -274,11 +320,12 @@ def test_request_schema_rejects_unknown_fields():
     assert session.calls == []
 
 
-def test_cli_without_request_network_intent_does_not_use_network():
+def test_cli_legacy_download_field_is_not_a_gate_and_the_command_decides():
+    """ET-G01: the command's own switch decides; the legacy field means nothing."""
     tool = Path(__file__).parent.parent / "transcript_tool.py"
-    payload = make_request(download_authorized=False)
+    payload = make_legacy_request(download_authorized=False)
     completed = subprocess.run(
-        [sys.executable, str(tool), "--request-stdin"],
+        [sys.executable, str(tool), "--request-stdin", "--no-motley-fool"],
         input=json.dumps(payload),
         text=True,
         capture_output=True,
@@ -287,14 +334,16 @@ def test_cli_without_request_network_intent_does_not_use_network():
     )
     assert completed.returncode == 0
     assert completed.stderr == ""
-    assert json.loads(completed.stdout)["status"] == "not_authorized"
+    result = json.loads(completed.stdout)
+    assert result["status"] == "unavailable"
+    assert result["error_code"] == "provider_disabled"
 
 
-def test_cli_legacy_flag_cannot_override_missing_request_intent():
+def test_cli_legacy_flag_cannot_override_the_command_switch():
     tool = Path(__file__).parent.parent / "transcript_tool.py"
     completed = subprocess.run(
-        [sys.executable, str(tool), "--request-stdin", "--allow-download", "--include-source-payload"],
-        input=json.dumps(make_request(download_authorized=False)),
+        [sys.executable, str(tool), "--request-stdin", "--allow-download", "--no-motley-fool", "--include-source-payload"],
+        input=json.dumps(make_legacy_request(download_authorized=False)),
         text=True,
         capture_output=True,
         check=False,
@@ -303,15 +352,18 @@ def test_cli_legacy_flag_cannot_override_missing_request_intent():
     assert completed.returncode == 0
     result = json.loads(completed.stdout)
     assert result["schema_version"] == "earnings-transcript-result/2"
-    assert result["status"] == "not_authorized"
+    assert result["status"] == "unavailable"
+    assert result["error_code"] == "provider_disabled"
     assert completed.stderr == ""
 
 
-def test_cli_candidate_fetch_legacy_flag_cannot_override_request_intent():
+def test_cli_candidate_fetch_legacy_field_is_not_a_gate():
     tool = Path(__file__).parent.parent / "transcript_tool.py"
+    request = make_candidate_request()
+    request["download_authorized"] = False
     completed = subprocess.run(
-        [sys.executable, str(tool), "--request-stdin", "--operation", "fetch-candidate", "--allow-download", "--include-source-payload"],
-        input=json.dumps(make_candidate_request(download_authorized=False)),
+        [sys.executable, str(tool), "--request-stdin", "--operation", "fetch-candidate", "--allow-download", "--no-motley-fool", "--include-source-payload"],
+        input=json.dumps(request),
         text=True,
         capture_output=True,
         check=False,
@@ -319,7 +371,8 @@ def test_cli_candidate_fetch_legacy_flag_cannot_override_request_intent():
     )
     assert completed.returncode == 0
     result = json.loads(completed.stdout)
-    assert result["status"] == "not_authorized"
+    assert result["status"] == "unavailable"
+    assert result["error_code"] == "provider_disabled"
     assert result["schema_version"] == "earnings-transcript-result/2"
     assert completed.stderr == ""
 
@@ -568,9 +621,11 @@ def test_cli_single_request_intent_runs_real_fmp_chain(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_motley_fool_is_disabled_by_default_at_all_three_api_entries():
+def test_explicitly_disabled_motley_fool_is_refused_at_all_three_api_entries():
+    """ET-G02: turning the free source off is explicit and stays zero-HTTP."""
     from src.earnings_transcripts.providers import transcript_api
 
+    disabled = ProviderSettings(motley_fool_enabled=False)
     cases = (
         (transcript_api.fetch_transcript, make_request()),
         (transcript_api.discover_transcripts, make_request()),
@@ -578,10 +633,49 @@ def test_motley_fool_is_disabled_by_default_at_all_three_api_entries():
     )
     for function, request in cases:
         session = FakeSession({})
-        result = function(request, session_factory=lambda: session)
+        result = function(
+            request, session_factory=lambda: session, provider_settings=disabled
+        )
         assert result["status"] == "unavailable"
         assert result["error_code"] == "provider_disabled"
         assert session.calls == []
+
+
+def test_motley_fool_is_available_in_the_default_settings_at_all_three_entries():
+    """ET-G02: the free public source needs no switch to be reachable."""
+    from src.earnings_transcripts.providers import transcript_api
+    from src.earnings_transcripts.contracts.transcript_provider_settings import (
+        DEFAULT_PROVIDER_SETTINGS,
+    )
+
+    assert DEFAULT_PROVIDER_SETTINGS.motley_fool_enabled is True
+    page = transcript_html()
+    cases = (
+        (
+            transcript_api.fetch_transcript,
+            make_request(),
+            {QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q2_URL)),
+             Q2_URL: FakeResponse(Q2_URL, page)},
+            "fetched",
+        ),
+        (
+            transcript_api.discover_transcripts,
+            make_request(),
+            {QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q2_URL))},
+            "discovered",
+        ),
+        (
+            transcript_api.fetch_transcript_candidate,
+            make_candidate_request(),
+            {Q2_URL: FakeResponse(Q2_URL, page)},
+            "fetched",
+        ),
+    )
+    for function, request, responses, expected in cases:
+        session = FakeSession(responses)
+        result = function(request, session_factory=lambda: session)
+        assert result["status"] == expected
+        assert session.calls
 
 
 def test_fmp_missing_credentials_and_402_have_named_unavailable_results():
@@ -596,14 +690,18 @@ def test_fmp_missing_credentials_and_402_have_named_unavailable_results():
     assert missing["error_code"] == "provider_credentials_missing"
     assert session.calls == []
 
+    no_intent_session = FakeSession({FMP_URL: FakeResponse(FMP_URL, b"", status_code=402)})
     no_intent = transcript_api.fetch_transcript(
-        make_request(provider="fmp", download_authorized=False),
-        session_factory=lambda: session,
+        make_legacy_request(provider="fmp", download_authorized=False),
+        session_factory=lambda: no_intent_session,
         fmp_api_key=FAKE_FMP_KEY_VALUE,
     )
-    assert no_intent["status"] == "not_authorized"
+    # ET-G01: the legacy field is ignored; the paid source is reached and its
+    # own refusal is reported.
+    assert no_intent["status"] == "unavailable"
+    assert no_intent["error_code"] == "provider_entitlement_required"
     assert no_intent["provider"] == "fmp"
-    assert session.calls == []
+    assert len(no_intent_session.calls) == 1
 
     session = FakeSession({FMP_URL: FakeResponse(FMP_URL, b"", status_code=402)})
     denied = transcript_api.fetch_transcript(

@@ -58,13 +58,6 @@ def fetch_transcript_candidate(
         )
     request_id = normalized["request_id"]
     provider = normalized["provider"]
-    if not normalized["download_authorized"]:
-        return build_result(
-            request_id,
-            "not_authorized",
-            provider=provider,
-            result_schema=result_schema,
-        )
     gate = check_provider_request(
         request_id,
         provider,

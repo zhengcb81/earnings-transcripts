@@ -153,7 +153,9 @@ translator；只有显式 `--translate` 才在采集完成后由父进程补翻�
 `3` 触发批次限额（partial，报告已完成文档，不回滚、不覆盖已有原件）。
 
 Provider 可用性由 `transcript_api.ProviderSettings` 决定：生产默认
-Motley Fool disabled（零 HTTP、具名 `unavailable/provider_disabled`），
+公开免费源 Motley Fool 可用；需要零外发时用 `--no-motley-fool`、
+`ET_MOTLEY_FOOL_ENABLED=0` 或 `config.yaml` 的 `providers.motley_fool.enabled: false`
+显式关闭（此时具名 `unavailable/provider_disabled`、零 HTTP）。
 FMP 需要 `FMP_API_KEY` 或 `--api-key`；缺 key/402/限流/坏响应分别具名报告，
 不自动换期间或 provider。所有 HTTP 走 `transcript_api` 的流式
 byte/deadline/host 约束，旧的直连 Session 实现已退休。
@@ -317,7 +319,7 @@ AAPL|苹果|Apple|nasdaq
 
 | 来源 | 费用 | 说明 |
 |------|------|------|
-| Motley Fool | 旧版 scraper 的历史来源 | 批次与 JSON 工具共用 ProviderSettings，生产默认 disabled（零 HTTP） |
+| Motley Fool | 旧版 scraper 的历史来源 | 批次与 JSON 工具共用 ProviderSettings，生产默认可用；`--no-motley-fool` / 环境 / 配置可显式关闭（零 HTTP） |
 | FMP API | 当前计划与访问权限以官方定价页为准 | 结构化精确期来源（`/stable/earning-call-transcript`） |
 
 ## 输出格式
@@ -337,7 +339,7 @@ AAPL|苹果|Apple|nasdaq
 
 ## Company-wiki / filing-fetch machine interface (new, isolated)
 
-The files transcript_tool.py and transcript_api.py expose a JSON subprocess boundary for one exact fiscal quarter. This interface is separate from scraper.py: it never loads config.yaml or companies.txt, writes files, initializes logs/locks/caches, invokes translation, or creates bilingual/interleaved outputs. The production provider settings disable Motley Fool before any HTTP session is created. FMP's structured exact-quarter endpoint remains available when the process has a valid key and entitlement.
+The files transcript_tool.py and transcript_api.py expose a JSON subprocess boundary for one exact fiscal quarter. This interface is separate from scraper.py: it never loads config.yaml or companies.txt, writes files, initializes logs/locks/caches, invokes translation, or creates bilingual/interleaved outputs. The public free source (Motley Fool) is available in the production provider settings; FMP's structured exact-quarter endpoint remains available when the process has a valid key and entitlement.
 
 Carry forward the authorized company task and existing session authorization to
 its needed transcript retrieval through currently configured providers and
@@ -346,7 +348,7 @@ a permission file, or require a live canary. Preserve account capability,
 credentials, byte/time/fee limits, unknown prior usage and platform security
 review; an unavailable capability remains a named gap.
 
-Example request on stdin (`download_authorized=true` is the single network intent derived from that task; it is not another human approval):
+Example request on stdin (the command that asks for a transcript is the collection intent; the request carries no permission field):
 
 ~~~json
 {
@@ -358,7 +360,6 @@ Example request on stdin (`download_authorized=true` is the single network inten
   "fiscal_quarter": 3,
   "as_of_date": "2026-09-27",
   "provider": "motley_fool",
-  "download_authorized": true,
   "timeout_seconds": 30,
   "max_body_bytes": 5000000,
   "max_response_bytes": 8000000,
@@ -366,7 +367,7 @@ Example request on stdin (`download_authorized=true` is the single network inten
 }
 ~~~
 
-Invoke it with the request's network intent set to true:
+Invoke it with the fetch operation:
 
 ~~~powershell
 $requestJson | C:/Miniconda/python.exe transcript_tool.py --request-stdin --include-source-payload
@@ -391,7 +392,6 @@ Candidate-fetch request example (all fields are strict; the nested candidate has
   "fiscal_quarter": 3,
   "as_of_date": "2026-09-27",
   "provider": "motley_fool",
-  "download_authorized": true,
   "timeout_seconds": 30,
   "max_body_bytes": 5000000,
   "max_response_bytes": 8000000,
@@ -405,11 +405,11 @@ Candidate-fetch request example (all fields are strict; the nested candidate has
 
 The default `--operation fetch` remains the legacy one-step discover-and-fetch behavior for compatibility. It cannot provide an external caller a chance to authorize the exact candidate before the body request, so company-wiki and filing-fetch integrations must use `discover` followed by `fetch-candidate` for providers that support discovery (Motley Fool); the one-step mode is not approved for production integration. FMP supports exact `fetch` only and has no discovery phase, so an FMP exact fetch is the only supported FMP call shape.
 
-The JSON `download_authorized` field is the single network intent. The old `--allow-download` switch remains accepted for existing callers but cannot override a false request field and is no longer required. Default runtime settings disable Motley Fool in fetch, discover, and candidate-fetch even when intent is true. For FMP, set `FMP_API_KEY` in the process environment; the key is never written to the result or canonical source URL. The tool checks the exact quarter and year in the provider response and returns ambiguous instead of choosing if more than one exact-period document remains. Motley Fool redirects must remain HTTPS on www.fool.com; FMP redirects are rejected. Responses and extracted bodies have hard byte limits and one shared deadline. The CLI enforces that deadline from the outside: each retrieval runs in an internal supervised worker subprocess (`retrieval_runtime.py` → `retrieval_worker.py`) whose monotonic budget starts when the operation starts; the parent terminates then kills the worker at the deadline plus one fixed 1-second cleanup grace, and a result that completes after the deadline is never returned as `fetched`. Internal usage accounting and the worker envelope never appear on stdout, and the key only travels through the controlled process environment.
+The command that asks for a transcript is the network intent; the request itself carries no permission field. A legacy request that still sends `download_authorized` is accepted and its value is ignored, and the old `--allow-download` switch remains accepted for existing callers as a no-op. The public free source (Motley Fool) is enabled in the default runtime settings for fetch, discover and candidate-fetch; turn it off explicitly with `--no-motley-fool`, the environment variable `ET_MOTLEY_FOOL_ENABLED=0`, or `providers.motley_fool.enabled: false` in `config.yaml` (command line > environment > configuration > default). The same resolved settings answer the `--capabilities` description, the preflight gate and the worker, so the described source and the executed source are always the same one. For FMP, set `FMP_API_KEY` in the process environment; the key is never written to the result or canonical source URL. The tool checks the exact quarter and year in the provider response and returns ambiguous instead of choosing if more than one exact-period document remains. Motley Fool redirects must remain HTTPS on www.fool.com; FMP redirects are rejected. Responses and extracted bodies have hard byte limits and one shared deadline. The CLI enforces that deadline from the outside: each retrieval runs in an internal supervised worker subprocess (`retrieval_runtime.py` → `retrieval_worker.py`) whose monotonic budget starts when the operation starts; the parent terminates then kills the worker at the deadline plus one fixed 1-second cleanup grace, and a result that completes after the deadline is never returned as `fetched`. Internal usage accounting and the worker envelope never appear on stdout, and the key only travels through the controlled process environment.
 
 A default successful result (schema `/1`) contains the untranslated English body, stable provider document ID/source URL, extraction version, the SHA-256 of the provider payload, and a separate SHA-256 of canonical UTF-8 text. To hand the exact bounded provider response to a downstream immutable-raw importer, callers may additionally pass `include_source_payload=True` to the Python API or add `--include-source-payload` to the CLI. That opt-in returns schema `/2`, base64-encoded response bytes, normalized MIME type, a safe effective URL, successful HTTP status, UTC retrieval time, and adapter name/version; it omits the duplicate `content_utf8` field and still performs no file writes. The default remains schema `/1` and does not return the raw response. Schema `/2` has a bounded 24 MiB encoded field ceiling; source responses remain limited by their provider/request byte caps. Motley Fool effective URLs are HTTPS `www.fool.com` path-only URLs with query values and fragments removed. FMP effective URLs may include only symbol/year/quarter, never the API key. Unsupported MIME types fail closed in raw-payload mode.
 
-For Motley Fool, `published_date` comes from the dated source URL. Current ET defaults disable Motley Fool; task intent does not enable an unconfigured provider or establish account capability. FMP returns a structured JSON payload whose `date` field is the call date, not a verified publication date, so its result has `call_date`, `publication_date: null`, and `as_of_cutoff_verified: false`. Downstream historical as-of queries must not treat that call date as publication time. The company-wiki writer owns source intake validation of provider provenance, raw bytes, MIME, date precision, extraction version and hashes under the current configured capability; this is not a per-transcript human permission receipt.
+For Motley Fool, `published_date` comes from the dated source URL. Current ET defaults enable the public free source; a caller that wants no network work asks for a different operation (for example `--capabilities` or a local `--dry-run`), not for a disabled provider. FMP returns a structured JSON payload whose `date` field is the call date, not a verified publication date, so its result has `call_date`, `publication_date: null`, and `as_of_cutoff_verified: false`. Downstream historical as-of queries must not treat that call date as publication time. The company-wiki writer owns source intake validation of provider provenance, raw bytes, MIME, date precision, extraction version and hashes under the current configured capability; this is not a per-transcript human permission receipt.
 
 FMP callers that can read an original array may add `"fmp_record_selection": {}` to the existing fetch request. This selects a unique record within the requested symbol, fiscal period and call-date cutoff. Well-formed rows for other symbols or periods remain in the exact original capture and are outside that selection. The response preserves any observed local time or offset. Equivalent occurrences share one record key. Distinct eligible versions return `ambiguous` with their record descriptors. With `--include-source-payload`, this also returns the exact original capture so the consumer can resolve a selection locally without fetching it again.
 
@@ -421,7 +421,7 @@ Statuses are fetched, not_found, ambiguous, unsupported, unavailable, not_author
 
 ### Operation capability and incremental request cost
 
-`python transcript_tool.py --capabilities` returns local `earnings-provider-capabilities/1` metadata without HTTP or credentials. FMP supports exact `fetch`, not `discover` or `fetch-candidate`. Enabled capability is not proof of account entitlement: existing subscription/API quota requests have zero incremental fee, but a real 402/403 is still returned as `provider_entitlement_required`. No plan is purchased or upgraded. Motley Fool remains disabled by default.
+`python transcript_tool.py --capabilities` returns local `earnings-provider-capabilities/1` metadata without HTTP or credentials. FMP supports exact `fetch`, not `discover` or `fetch-candidate`. Enabled capability is not proof of account entitlement: existing subscription/API quota requests have zero incremental fee, but a real 402/403 is still returned as `provider_entitlement_required`. No plan is purchased or upgraded. Motley Fool is enabled by default and can be turned off with `--no-motley-fool`.
 
 The exact request accepts optional `max_cost_usd` as non-negative decimal text with at most two decimal places (default `"0"` for legacy callers). Unknown or above-ceiling incremental prices fail before HTTP. Fee ceilings do not replace the byte limit, timeout or explicit requested network intent.
 

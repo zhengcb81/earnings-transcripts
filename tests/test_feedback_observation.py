@@ -306,7 +306,8 @@ PUBLISHED_OUTCOMES = [
     ("unavailable", "provider_entitlement_denied"),
     ("unavailable", "provider_cost_unknown"),
     ("unavailable", "provider_cost_budget_exceeded"),
-    ("not_authorized", None),
+    # ET-G01 removed the per-request download gate: "not_authorized" is no
+    # longer a published outcome of a real run.
     ("rate_limited", "provider_http_429"),
     ("provider_error", "provider_http_500"),
     ("provider_error", "provider_response"),

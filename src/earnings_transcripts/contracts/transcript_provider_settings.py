@@ -6,25 +6,117 @@ importing requests, BeautifulSoup, the extractor, or any provider
 implementation. ``transcript_api`` re-exports these names, so
 ``transcript_api.ProviderSettings`` and ``transcript_api.DEFAULT_PROVIDER_SETTINGS``
 stay the same objects for existing callers.
+
+ET-G02: the public free source is available by default. A caller that does not
+want network work asks for a different operation or a different provider; it
+does not have to switch a provider off. The one place that decides which
+sources are available is :func:`provider_settings_from_sources` — the command's
+own explicit switch wins, then the environment, then the configuration file,
+then the application instance's own pinned pair, and finally the built-in
+default.
 """
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 EXCHANGES = ("nasdaq", "nyse")
+
+#: The public, key-free source. It needs no credential and no paid plan.
+FREE_PROVIDER = "motley_fool"
+
+#: The subscription source. Its credential stays owned by the process
+#: environment (``FMP_API_KEY`` / ``FMP_API_KEY_FILE``), never by this module.
+PAID_PROVIDER = "fmp"
+
+#: One environment word per provider switches that provider's availability.
+ENV_MOTLEY_FOOL_ENABLED = "ET_MOTLEY_FOOL_ENABLED"
+ENV_FMP_ENABLED = "ET_FMP_ENABLED"
+
+#: The configuration section that carries the same two switches.
+CONFIG_PROVIDERS_KEY = "providers"
+
+_TRUE_WORDS = frozenset({"1", "true", "yes", "on", "enabled"})
+_FALSE_WORDS = frozenset({"0", "false", "no", "off", "disabled"})
 
 
 @dataclass(frozen=True)
 class ProviderSettings:
-    """Reviewed runtime availability; request intent cannot enable a provider."""
+    """Reviewed runtime availability; a request can never enable a provider."""
 
-    motley_fool_enabled: bool = False
+    motley_fool_enabled: bool = True
     fmp_enabled: bool = True
 
 
 DEFAULT_PROVIDER_SETTINGS = ProviderSettings()
+
+
+def parse_provider_flag(value: Any) -> bool | None:
+    """One explicit on/off word; ``None`` when the value says nothing at all."""
+    if isinstance(value, bool):
+        return value
+    if not isinstance(value, str):
+        return None
+    word = value.strip().lower()
+    if word in _TRUE_WORDS:
+        return True
+    if word in _FALSE_WORDS:
+        return False
+    return None
+
+
+def _config_flag(providers: Mapping[str, Any], name: str) -> Any:
+    """The configuration word for one provider, if the file states one."""
+    section = providers.get(name)
+    if isinstance(section, bool):
+        return section
+    if isinstance(section, Mapping):
+        return section.get("enabled")
+    return None
+
+
+def provider_settings_from_sources(
+    *,
+    env: Mapping[str, str] | None = None,
+    config: Mapping[str, Any] | None = None,
+    disable_motley_fool: bool = False,
+    base: ProviderSettings | None = None,
+) -> ProviderSettings:
+    """Resolve the one provider availability pair of a run.
+
+    Precedence: the command's own explicit switch, then the environment, then
+    the configuration file, then the application instance's own pinned pair,
+    then the built-in default (the free public source is on, the paid source is
+    on and still needs its own credential).
+    """
+    environment = os.environ if env is None else env
+    configuration = config if isinstance(config, Mapping) else {}
+    section = configuration.get(CONFIG_PROVIDERS_KEY)
+    providers = section if isinstance(section, Mapping) else {}
+    pinned = base if base is not None else DEFAULT_PROVIDER_SETTINGS
+
+    fool_env = parse_provider_flag(environment.get(ENV_MOTLEY_FOOL_ENABLED))
+    fool_config = parse_provider_flag(_config_flag(providers, FREE_PROVIDER))
+    fmp_env = parse_provider_flag(environment.get(ENV_FMP_ENABLED))
+    fmp_config = parse_provider_flag(_config_flag(providers, PAID_PROVIDER))
+
+    motley_fool = pinned.motley_fool_enabled
+    if fool_config is not None:
+        motley_fool = fool_config
+    if fool_env is not None:
+        motley_fool = fool_env
+    if disable_motley_fool:
+        motley_fool = False
+
+    fmp = pinned.fmp_enabled
+    if fmp_config is not None:
+        fmp = fmp_config
+    if fmp_env is not None:
+        fmp = fmp_env
+
+    return ProviderSettings(motley_fool_enabled=motley_fool, fmp_enabled=fmp)
 
 
 def provider_operation_capability(
@@ -39,6 +131,10 @@ def provider_operation_capability(
     neither purchases nor upgrades a plan, and has zero incremental request
     charge: https://site.financialmodelingprep.com/pricing-plans . A provider
     rejection must still be reported from the actual request.
+
+    The same resolved settings answer here, in the preflight gate and in the
+    worker, so the capability description and the executed source can never
+    disagree about which source is available.
     """
     supported = (provider == "fmp" and operation == "fetch") or (
         provider == "motley_fool"

@@ -68,9 +68,10 @@ def _fetch_request():
 
 
 def _list_request():
+    # ET-G01: the listing request carries no permission field any more.
     return {
         key: value for key, value in _fetch_request().items()
-        if key in {"ticker", "exchange", "as_of_date", "request_id", "timeout_seconds", "download_authorized"}
+        if key in {"ticker", "exchange", "as_of_date", "request_id", "timeout_seconds"}
     }
 
 

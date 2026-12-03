@@ -133,9 +133,10 @@ def test_cli_candidate_fetch_single_extraction_payload_sha_and_version(
     assert list(temp_root.iterdir()) == []
 
 
-def test_real_provider_flags_motley_disabled_by_default_without_network(
+def test_real_provider_refuses_an_explicitly_disabled_motley_without_network(
     monkeypatch, tmp_path
 ):
+    """ET-G02: the free source is on by default; turning it off is explicit."""
     calls_file = tmp_path / "calls.jsonl"
     temp_root = tmp_path / "rt"
     temp_root.mkdir()
@@ -147,13 +148,13 @@ def test_real_provider_flags_motley_disabled_by_default_without_network(
         request,
         spec=spec,
         temp_root=temp_root,
-        settings=DEFAULT_PROVIDER_SETTINGS,
+        settings=ProviderSettings(motley_fool_enabled=False),
     )
     assert rc == 0
     assert result["status"] == "unavailable"
     assert result["error_code"] == "provider_disabled"
     assert get_urls(calls_file) == []
-    assert DEFAULT_PROVIDER_SETTINGS.motley_fool_enabled is False
+    assert DEFAULT_PROVIDER_SETTINGS.motley_fool_enabled is True
     assert DEFAULT_PROVIDER_SETTINGS.fmp_enabled is True
 
 

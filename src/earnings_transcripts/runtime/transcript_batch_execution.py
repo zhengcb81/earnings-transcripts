@@ -101,7 +101,6 @@ def run_list(
             "exchange": company.get("exchange") or "auto",
             "as_of_date": today,
             "timeout_seconds": request_timeout(budget),
-            "download_authorized": True,
         }
         if journal is not None:
             journal.plan({"ticker": ticker, "fiscal_period": None})

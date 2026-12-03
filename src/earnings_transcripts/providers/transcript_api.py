@@ -65,6 +65,7 @@ from ..contracts.transcript_provider_settings import (
     EXCHANGES as EXCHANGES,
     ProviderSettings,
     provider_operation_capability as provider_operation_capability,
+    provider_settings_from_sources as provider_settings_from_sources,
 )
 from ..contracts.transcript_preflight import (
     InvalidRequest,
@@ -93,9 +94,10 @@ def fetch_transcript(
 ) -> dict[str, Any]:
     """Fetch one exact fiscal quarter or return a bounded structured status.
 
-    The request's download_authorized field is the single network intent.
-    Provider availability is separate runtime configuration. The function is
-    hermetic in tests through session_factory and has no filesystem effects.
+    ET-G01: the calling command is the collection intent; the request carries
+    no download gate. Provider availability is separate runtime configuration.
+    The function is hermetic in tests through session_factory and has no
+    filesystem effects.
     """
     request_id = request.get("request_id") if isinstance(request, dict) else None
     if type(include_source_payload) is not bool:
@@ -115,13 +117,6 @@ def fetch_transcript(
             error_code="request_schema",
         )
     request_id = normalized["request_id"]
-    if not normalized["download_authorized"]:
-        return build_result(
-            request_id,
-            "not_authorized",
-            provider=normalized["provider"],
-            result_schema=result_schema,
-        )
     provider = normalized["provider"]
     gate = check_provider_request(
         request_id,

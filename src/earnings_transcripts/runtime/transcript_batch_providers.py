@@ -67,7 +67,6 @@ def process_fool_company(
         "exchange": exchange,
         "as_of_date": date.today().isoformat(),
         "timeout_seconds": request_timeout(budget),
-        "download_authorized": True,
     }
     if journal is not None:
         journal.plan({"ticker": ticker, "fiscal_period": None})

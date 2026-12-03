@@ -47,13 +47,16 @@ _PERIOD_TOKEN_RE = re.compile(r"^((?:19|20)\d{2})Q([1-4])$", re.IGNORECASE)
 _FISCAL_LABEL_RE = re.compile(r"^((?:19|20)\d{2})-Q([1-4])$")
 
 
+#: The statuses that mean the source scope itself failed, so the batch stops.
+#: ET-G01 removed the per-request download gate, so a live result can no
+#: longer be the removed ``not_authorized`` status.
 PROVIDER_SCOPE_STATUSES = frozenset(
-    {"unavailable", "rate_limited", "unsupported", "not_authorized"}
+    {"unavailable", "rate_limited", "unsupported"}
 )
 
 
 ERROR_STATUSES = frozenset({
-    "unavailable", "rate_limited", "unsupported", "not_authorized",
+    "unavailable", "rate_limited", "unsupported",
     "provider_error", "deadline_exceeded", "content_too_large",
     "provenance_rejected", "invalid_request", "period_unresolved",
     "output_conflict", "output_limit",
@@ -121,7 +124,11 @@ def base_request(
     quarter: int,
     provider: str,
 ) -> dict[str, Any]:
-    """One exact-period request whose per-request caps are bounded by the batch."""
+    """One exact-period request whose per-request caps are bounded by the batch.
+
+    ET-G01: the batch command is the collection intent; the request itself
+    carries no download gate.
+    """
     return {
         "schema_version": REQUEST_SCHEMA,
         "request_id": new_request_id(),
@@ -131,7 +138,6 @@ def base_request(
         "fiscal_quarter": quarter,
         "as_of_date": date.today().isoformat(),
         "provider": provider,
-        "download_authorized": True,
         "timeout_seconds": request_timeout(budget),
         "max_body_bytes": max(1, min(MAX_BODY_BYTES, budget.response_bytes_left)),
     }
