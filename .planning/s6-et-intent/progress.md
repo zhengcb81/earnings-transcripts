@@ -47,8 +47,25 @@
 
 ## 余项
 
-1. 本仓全量 `python -m pytest -q tests/` 需在改动收口后复跑一次并记录。
-2. 独立 agent 从 CLI 复核（代码、路由、未覆盖入口）尚未开始。
+1. 全量 `python -m pytest -q tests/` 正在最终提交 `c49c8fb` 上复跑
+   （结果将记录在 `C:/Temp/s6a/g8-matrix/suite_final.log`；此前两次全量运行都在改动中途启动，不作证据）。
+2. **独立 agent 复核未完成**：2026-12-03 启动的独审 agent 因 Token Plan 用量上限立即失败
+   （错误 2056），未产生任何复核结论。作者已在冻结复核工区
+   `C:/Temp/s6a/g8-et-intent-review`（`c49c8fb` 的独立 worktree）做了冷复验（见下表），
+   但按卡片要求，**另一独立 agent 从 CLI 复核代码、路由与未覆盖入口**仍欠一次，
+   待配额恢复后由 ROOT 或下一会话补做。
 3. `src/earnings_transcripts/observability/transcript_feedback_contract.py` 仍保留历史词
    `not_authorized`（解释旧记录用），待总控决定是否按零残留口径清理。
 4. 推送普通 PR 至 `main`，把 PR、独审记录与 FF 离线请求样例交给 ROOT。
+
+## 冷复验（冻结工区 `C:/Temp/s6a/g8-et-intent-review` @ `c49c8fb`，作者执行）
+
+| 命令 | 结果 |
+|---|---|
+| `python -m pytest -q tests/test_provider_cost_capability.py tests/test_et_intent_and_provider_selection.py` | 54 passed |
+| `python -m pytest -q tests/test_retrieval_cli_e2e.py tests/test_et_intent_cli_matrix.py` | 16 passed, 2 failed —— 两个失败都是短硬截止批次用例 |
+| 同两个失败用例在未改动基线 `569528fa`（`C:/Temp/s6a/etg8`）空闲时复跑 | 2 passed（16.44s） |
+| 同类用例在基线上的负载失败记录 | 首次基线跑 `test_two_document_batch…` FAILED；`test_slow_stream…` 在基线连续 3/3 FAILED |
+
+结论：两个失败用例是本机 worker 导入耗时（4–6 秒）与短截止预算相冲的既有环境敏感问题，
+在基线与分支上都随负载翻转，不是本次改动的回归；其余冷复验全绿。

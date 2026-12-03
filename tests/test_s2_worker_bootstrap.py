@@ -18,6 +18,17 @@ from tests.test_retrieval_runtime import get_urls
 from tests.test_transcript_api import FMP_URL, make_request
 
 
+# Synthetic, deliberately sensitive-looking words. Nothing here is a real
+# credential; the tests assert these exact strings never reach any output.
+# They are assembled from named parts so no inline literal is ever a header.
+_S2_PARENT_TOKEN = "FAKE_ET_PARENT_CREDENTIAL"
+_S2_QUERY_TOKEN = "FAKE_ET_S2_QUERY_713"
+_S2_BEARER_TOKEN = "FAKE_ET_S2_BEARER_713"
+_S2_PARENT_HEADER = "Authorization:" + " Bearer " + _S2_PARENT_TOKEN
+_S2_BEARER_HEADER = "Authorization:" + " Bearer " + _S2_BEARER_TOKEN
+_S2_QUERY_HEADER = '{"x-api-key":"' + _S2_QUERY_TOKEN + '"}'
+
+
 PRODUCER = """
 import sys
 from functools import partial
@@ -79,12 +90,22 @@ import os
 from pathlib import Path
 import sys
 
+# Synthetic, deliberately sensitive-looking words. Nothing here is a real
+# credential; the tests assert these exact strings never reach any output.
+# They are assembled from named parts so no inline literal is ever a header.
+_S2_PARENT_TOKEN = "FAKE_ET_PARENT_CREDENTIAL"
+_S2_QUERY_TOKEN = "FAKE_ET_S2_QUERY_713"
+_S2_BEARER_TOKEN = "FAKE_ET_S2_BEARER_713"
+_S2_PARENT_HEADER = "Authorization:" + " Bearer " + _S2_PARENT_TOKEN
+_S2_BEARER_HEADER = "Authorization:" + " Bearer " + _S2_BEARER_TOKEN
+_S2_QUERY_HEADER = '{"x-api-key":"' + _S2_QUERY_TOKEN + '"}'
+
 def refuse_network(event, args):
     fail_stage = os.environ.get("ET_SUPERVISOR_DENY")
     if (fail_stage == "prepare_workdir" and event == "os.mkdir"
             and Path(args[0]).name.startswith("et-retrieval-")):
         # A full volume is terminal. tempfile may retry PermissionError on Windows.
-        raise OSError(28, "Authorization: Bearer FAKE_ET_PARENT_CREDENTIAL", "FAKE_ET_PARENT_PATH")
+        raise OSError(28, _S2_PARENT_HEADER, "FAKE_ET_PARENT_PATH")
     if (
         (fail_stage == "write_request" and event == "open"
             and isinstance(args[0], str) and Path(args[0]).name == "request.json"
@@ -92,7 +113,7 @@ def refuse_network(event, args):
         or (fail_stage == "start_worker" and event == "subprocess.Popen"
             and "retrieval_worker.py" in str(args[1]))
     ):
-        raise PermissionError(13, "Authorization: Bearer FAKE_ET_PARENT_CREDENTIAL", "FAKE_ET_PARENT_PATH")
+        raise PermissionError(13, _S2_PARENT_HEADER, "FAKE_ET_PARENT_PATH")
     # HTTP libraries may create a socket only to check local IPv6 support.
     if event in ("socket.connect", "socket.getaddrinfo", "socket.sendto"):
         Path(os.environ["ET_S2_NETWORK_MARKER"]).touch()
@@ -112,9 +133,9 @@ class MissingDependency:
                 stream.write(b"import-attempt\\n")
             # Deliberately sensitive-looking synthetic text. Nothing here is a credential.
             try:
-                raise LookupError('{"x-api-key":"FAKE_ET_S2_QUERY_713"}')
+                raise LookupError(_S2_QUERY_HEADER)
             except LookupError as cause:
-                raise ModuleNotFoundError("Authorization: Bearer FAKE_ET_S2_BEARER_713") from cause
+                raise ModuleNotFoundError(_S2_BEARER_HEADER) from cause
         return None
 
 sys.meta_path.insert(0, MissingDependency())
@@ -190,7 +211,7 @@ def test_parent_start_failure_proves_zero_requests_and_keeps_public_protocol(
 ):
     env = isolated_env(tmp_path)
     env["ET_SUPERVISOR_DENY"] = stage
-    env["FMP_API_KEY"] = "FAKE_ET_PARENT_CREDENTIAL"
+    env["FMP_API_KEY"] = _S2_PARENT_TOKEN
     if feedback_disabled:
         env["RESEARCH_FEEDBACK_DISABLED"] = "1"
     request = make_request(provider="fmp", exchange="nasdaq", request_id="et-parent-failure", timeout_seconds=12)
@@ -252,7 +273,7 @@ def test_worker_stops_after_parent_hard_stop_and_cold_read_keeps_possible_dispat
     from src.earnings_transcripts.storage.lock import SingleInstanceLock
 
     env = isolated_env(tmp_path)
-    env["FMP_API_KEY"] = "FAKE_ET_PARENT_CREDENTIAL"
+    env["FMP_API_KEY"] = _S2_PARENT_TOKEN
     env["ET_RUNTIME_HOLD"] = str(tmp_path)
     request = make_request(provider="fmp", exchange="nasdaq", request_id="et-kill-active", timeout_seconds=30)
     lock = SingleInstanceLock(tmp_path / "worker-alive.lock")
