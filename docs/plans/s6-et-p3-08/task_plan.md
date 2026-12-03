@@ -1,5 +1,9 @@
 # S6 P3-08 ET 阅读器与本地读边界
 
+## CWP-G08 配套的 ET 多记录已发布
+
+已并入 `main@3d0a4997`。ET 通过单次捕获提供准确的记录键和原始数组指针，公开日继续未知。CWP 冷读仍在对应来源工作中。[接口与状态](../s6-et-fmp-multirecord/task_plan.md)
+
 ## ET-G05 已发布
 
 ET-G05 已审查并入 `main@fa245a0cf`。完整收据已归入 [ET-G05 交接](../s6-p3-08-et/review/p3-r08/et-g05/handoff.md)。其余门禁和统一测试资产依 P3-R08。

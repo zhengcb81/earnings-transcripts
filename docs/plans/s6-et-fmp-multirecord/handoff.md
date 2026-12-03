@@ -1,6 +1,6 @@
 # ET FMP 多记录交接
 
-ET 侧代码在 `codex/s6-et-fmp-multirecord`。基线 `c54d5d3`。验收以交付提交的生产代码和冻结测试为准。
+ET 侧基线为 `c54d5d3`。已验生产版本 `18107d3e44e4a45c689e9cf540d78e480710abdd` 通过 PR #8 并入 `main@3d0a49973bfe2480c0936e8516c02be341dfb33d`。[合并记录](https://github.com/zhengcb81/earnings-transcripts/pull/8)
 
 ## 请求与回执
 
@@ -20,4 +20,4 @@ python -B -m pytest -q tests/test_fmp_record_selection.py tests/test_transcript_
 python -B tests/generate_transcript_goldens.py --check
 ```
 
-Windows 无窗隔离执行 156 项通过，旧接口的 10 份历史 golden 逐一匹配。CLI 工作者用离线传输，断言两种结果下都只读取一次、原字节及计量一致、无翻译处理，且工作者临时目录清理。尚待总控对回修源码复审和跨仓冷读验收。
+Windows 无窗隔离执行 156 项通过，旧接口的 10 份历史 golden 逐一匹配。CLI 工作者用离线传输，断言两种结果下都只读取一次、原字节及计量一致、无翻译处理，且工作者临时目录清理。总控对回修源码独立复验 16 项。远端 Windows、Linux 测试与覆盖验收全部通过。跨仓冷读仍由 CWP 接线后验收。[远端验收](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47019915865)
