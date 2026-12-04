@@ -64,7 +64,7 @@ from ..runtime.transcript_batch_policy import (
 from ..runtime.transcript_batch_records import MANIFEST_NAME as MANIFEST_NAME
 from ..runtime.transcript_batch_retrieval import RetrievalContext
 from ..runtime.transcript_batch_translation import translate_after_download as translate_after_download
-from ..contracts.transcript_provider_settings import DEFAULT_PROVIDER_SETTINGS, ProviderSettings
+from ..contracts.transcript_provider_settings import ProviderSettings, provider_settings_from_sources
 
 
 def build_argument_parser() -> transcript_feedback.RefusalCapturingParser:
@@ -81,6 +81,11 @@ def build_argument_parser() -> transcript_feedback.RefusalCapturingParser:
         help="明确期间列表（精确 FY/Q），如 2025Q4,2026Q1",
     )
     parser.add_argument("--source", choices=["fool", "fmp"], default="fool")
+    parser.add_argument(
+        "--no-motley-fool", "--disable-motley-fool", dest="no_motley_fool",
+        action="store_true",
+        help="本次运行关闭公开免费源 motley_fool；命名该源的请求按 provider_disabled 具名失败",
+    )
     parser.add_argument("--api-key", help="FMP API key（缺省读 FMP_API_KEY 环境变量）")
     parser.add_argument("--output", type=Path, default=None,
                         help="覆盖本次原件/日志/缓存/临时/锁全部写入位置")
@@ -96,7 +101,8 @@ def build_argument_parser() -> transcript_feedback.RefusalCapturingParser:
         help="只保存原文（兼容旧旗标；当前默认即为不翻译）",
     )
     parser.add_argument("--max-requests", type=int, default=DEFAULT_MAX_REQUESTS,
-                        help=f"批次累计 HTTP 请求上限（默认 {DEFAULT_MAX_REQUESTS}）")
+                        help=f"批次累计 HTTP 请求上限（默认 {DEFAULT_MAX_REQUESTS}；"
+                             f"显式 0 表示本次不发起任何请求）")
     parser.add_argument("--max-seconds", type=float, default=DEFAULT_MAX_SECONDS,
                         help=f"批次采集总时长上限（硬截止，正有限秒；只约束网络采集，"
                              f"不含显式 --translate 的翻译耗时；默认 {DEFAULT_MAX_SECONDS:g}）")
@@ -116,8 +122,10 @@ def _validate_args(args: argparse.Namespace) -> str | None:
         return "--translate 与 --no-translate 不能同时使用"
     if args.quarters is not None and args.quarters < 1:
         return "--quarters 必须是正整数"
-    if args.max_requests < 1:
-        return "--max-requests 必须是正整数"
+    if args.max_requests < 0:
+        # ET-G01/ET-G02: an explicit zero request budget is a supported intent
+        # — the run makes no request at all and reports the named limit.
+        return "--max-requests 不能为负数"
     if not (args.max_seconds > 0 and math.isfinite(args.max_seconds)):
         return "--max-seconds 必须是正有限秒"
     if args.max_response_bytes < 1:
@@ -181,11 +189,17 @@ def _run_dry_plan(
 
 @dataclass(frozen=True)
 class BatchApplication:
-    """Configuration, company selection and child process composition per run."""
+    """Configuration, company selection and child process composition per run.
+
+    ``provider_settings`` left unset means "resolve from the environment, this
+    configuration file and this command's own switch" — the one place that
+    decides which sources are available. An explicit value pins the
+    availability and the configuration file does not override it.
+    """
 
     read_config: Callable[[], dict]
     select_companies: Callable[..., list[dict]]
-    provider_settings: ProviderSettings = DEFAULT_PROVIDER_SETTINGS
+    provider_settings: ProviderSettings | None = None
     launch_worker: WorkerLaunch = default_worker_launch
     worker_root: Path | None = None
 
@@ -256,12 +270,18 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
                 runtime=runtime,
                 error=exc,
             )
-            print(redact_text(f"error: {exc}"), file=sys.stderr)
+            print(redact_text(f"error: Config not found: {exc}"), file=sys.stderr)
             return EXIT_FAILURE
         runtime.stage = "company-selection"
         if args.output is not None:
             cfg = _cfg_with_output(cfg, args.output.resolve())
         transcripts_root = get_path(cfg, "transcripts_dir")
+        # ET-G02: one resolved pair of provider switches serves the listing,
+        # the candidate fetch and the FMP fetch of this run.
+        provider_settings = provider_settings_from_sources(
+            config=cfg, disable_motley_fool=args.no_motley_fool,
+            base=app.provider_settings,
+        )
 
         companies = app.select_companies(cfg, filter_ticker=args.ticker)
         if not companies:
@@ -290,10 +310,10 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
         )
         if args.list:
             return run_list(
-                args, companies, periods, retrieval_ctx, app.provider_settings, journal
+                args, companies, periods, retrieval_ctx, provider_settings, journal
             )
         return run_batch(
-            cfg, args, companies, periods, retrieval_ctx, app.provider_settings,
+            cfg, args, companies, periods, retrieval_ctx, provider_settings,
             translate_enabled, journal, runtime=runtime,
         )
     finally:

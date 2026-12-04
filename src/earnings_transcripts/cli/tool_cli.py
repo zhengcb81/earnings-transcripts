@@ -19,6 +19,7 @@ from ..observability import transcript_feedback
 from ..runtime.retrieval_lifecycle import RetrievalTrace
 from ..observability.runtime_logging import EntryDiagnostics
 from ..observability.runtime_scope import public_request, safe_public_word, step_id
+from ..storage.config import load_config
 from ..contracts.transcript_contracts import (
     ADAPTER_VERSION,
     DISCOVERY_RESULT_SCHEMA,
@@ -28,9 +29,9 @@ from ..contracts.transcript_contracts import (
 )
 from ..contracts.transcript_preflight import preflight_transcript_fetch
 from ..contracts.transcript_provider_settings import (
-    DEFAULT_PROVIDER_SETTINGS,
     ProviderSettings,
     provider_operation_capability,
+    provider_settings_from_sources,
 )
 
 #: The version of the product that a run observed. The observation names this
@@ -186,9 +187,15 @@ def write_usage_receipt(
 
 @dataclass(frozen=True)
 class TranscriptTool:
-    """Capabilities supplied once for this application instance."""
+    """Capabilities supplied once for this application instance.
 
-    provider_settings: ProviderSettings = DEFAULT_PROVIDER_SETTINGS
+    ``provider_settings`` left unset means "resolve from the environment,
+    this configuration file and this command's own switch" — the one place
+    that decides which sources are available. An explicit instance value pins
+    the availability and the configuration file does not override it.
+    """
+
+    provider_settings: ProviderSettings | None = None
     retrieve: Callable[[RetrievalRequest], RetrievalCompletion] = supervised_retrieval
     create_recorder: Callable[..., transcript_feedback.FeedbackRecorder | None] = transcript_feedback.recorder_from_env
     publish_usage: Callable[[dict[str, Any], bool], dict[str, Any] | None] = write_usage_receipt
@@ -234,7 +241,12 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
     parser.add_argument(
         "--allow-download",
         action="store_true",
-        help="Legacy compatibility flag; the request's download_authorized field controls network intent.",
+        help="Legacy compatibility flag; accepted and ignored. The command itself is the collection intent.",
+    )
+    parser.add_argument(
+        "--no-motley-fool", "--disable-motley-fool", dest="no_motley_fool",
+        action="store_true",
+        help="Turn the public free source off for this run; requests naming it fail as provider_disabled.",
     )
     parser.add_argument(
         "--include-source-payload",
@@ -263,13 +275,22 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
         transcript_feedback.finalize_delivery(recorder)
         return code
     runtime.machine_stderr = args.report_usage and not (args.capabilities or args.flush_observations)
+    if args.flush_observations:
+        transcript_feedback.finalize_delivery(initialize_recorder())
+        return 0
+    runtime.stage = "provider-settings"
+    provider_settings = provider_settings_from_sources(
+        config=load_config(optional=True) if app.provider_settings is None else None,
+        disable_motley_fool=args.no_motley_fool,
+        base=app.provider_settings,
+    )
     if args.capabilities:
         result = {
             "schema_version": "earnings-provider-capabilities/1",
             "providers": {
                 provider: {
                     operation: provider_operation_capability(
-                        provider, operation, settings=app.provider_settings
+                        provider, operation, settings=provider_settings
                     )
                     for operation in ("fetch", "discover", "fetch-candidate")
                 }
@@ -281,9 +302,6 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
         )
         return 0
     recorder = initialize_recorder()
-    if args.flush_observations:
-        transcript_feedback.finalize_delivery(recorder)
-        return 0
     identity = (recorder.run_id, recorder.attempt_id) if recorder is not None else runtime.identity
     invocation = RetrievalTrace.create("transcript-tool", None, identity)
     invocation.emit("invocation_started", requested_operation=args.operation, usage=None)
@@ -333,7 +351,7 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
                 preflight = preflight_transcript_fetch(
                     request,
                     result_schema=result_schema,
-                    settings=app.provider_settings,
+                    settings=provider_settings,
                 )
             runtime.stage = "provider-credentials"
             fmp_api_key, credential_error = (None, None)
@@ -370,7 +388,7 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
             else:
                 runtime.stage = "provider-dispatch"
                 completion = app.retrieve(RetrievalRequest(
-                    request, args.operation, result_schema, app.provider_settings,
+                    request, args.operation, result_schema, provider_settings,
                     args.include_source_payload, args.report_usage, fmp_api_key, identity,
                 ))
                 result = completion.result

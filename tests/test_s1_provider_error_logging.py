@@ -28,6 +28,10 @@ PRIVATE_WORDS = (
     "FAKE_COOKIE_987",
     "FAKE_ARBITRARY_987",
 )
+
+#: The synthetic statement executed under the fake filename below. It raises
+#: from the module frame so the traceback stays a real one.
+_FAKE_RAISE_STATEMENT = "raise RuntimeError(" + repr(PRIVATE_WORDS[5]) + ")"
 PRIVATE_ERROR = (
     "https://example.invalid/api?apikey=FAKE_QUERY_987"
     " Authorization: Bearer FAKE_BEARER_987"
@@ -68,9 +72,10 @@ def _fetch_request():
 
 
 def _list_request():
+    # ET-G01: the listing request carries no permission field any more.
     return {
         key: value for key, value in _fetch_request().items()
-        if key in {"ticker", "exchange", "as_of_date", "request_id", "timeout_seconds", "download_authorized"}
+        if key in {"ticker", "exchange", "as_of_date", "request_id", "timeout_seconds"}
     }
 
 
@@ -86,9 +91,15 @@ def assert_private_data_absent(surface):
 ])
 def test_trace_keeps_portable_filename_without_path_or_source(source, basename):
     from src.earnings_transcripts.observability.retrieval_diagnostics import exception_trace, read_exception_trace
+    from types import FunctionType
 
+    # A real exception raised from a code object that carries the fake
+    # filename: the traceback frame is genuine, only its path is synthetic.
+    fake_module = FunctionType(
+        compile(_FAKE_RAISE_STATEMENT, source, "exec"), {}
+    )
     with pytest.raises(RuntimeError) as captured:
-        exec(compile("raise RuntimeError('FAKE_ARBITRARY_987')", source, "exec"), {})
+        fake_module()
     trace = read_exception_trace(exception_trace(captured.value))
     assert trace[0]["frames"][-1] == {"file": basename, "line": 1, "function": "<module>"}
     assert "FAKE_ARBITRARY_987" not in json.dumps(trace)

@@ -329,7 +329,6 @@ def test_worker_protocol_does_not_import_supervisor():
             "as_of_date": "2026-09-30",
             "request_id": "iso-worker-1",
             "timeout_seconds": 10,
-            "download_authorized": True,
         }
         envelope = {
             "operation": "list",
@@ -400,7 +399,7 @@ def test_capabilities_cli_is_provider_import_free():
     assert capability["schema_version"] == "earnings-provider-capabilities/1"
     assert capability["providers"]["fmp"]["fetch"]["supported"] is True
     assert capability["providers"]["fmp"]["discover"]["supported"] is False
-    assert capability["providers"]["motley_fool"]["fetch"]["enabled"] is False
+    assert capability["providers"]["motley_fool"]["fetch"]["enabled"] is True
     assert capability["providers"]["fmp"]["fetch"]["supported_exchanges"] == [
         "auto", "nasdaq", "nyse"
     ]
@@ -436,13 +435,13 @@ def test_explicit_provider_settings_do_not_pollute_the_shared_default():
     )
 
     baseline = provider_operation_capability("motley_fool", "fetch")
-    custom = ProviderSettings(motley_fool_enabled=True, fmp_enabled=False)
-    enabled = provider_operation_capability("motley_fool", "fetch", settings=custom)
-    assert enabled["enabled"] is True
-    assert baseline["enabled"] is False
+    custom = ProviderSettings(motley_fool_enabled=False, fmp_enabled=False)
+    disabled = provider_operation_capability("motley_fool", "fetch", settings=custom)
+    assert disabled["enabled"] is False
+    assert baseline["enabled"] is True
     assert provider_operation_capability("motley_fool", "fetch") == baseline
     assert DEFAULT_PROVIDER_SETTINGS == ProviderSettings()
-    assert DEFAULT_PROVIDER_SETTINGS.motley_fool_enabled is False
+    assert DEFAULT_PROVIDER_SETTINGS.motley_fool_enabled is True
     assert DEFAULT_PROVIDER_SETTINGS.fmp_enabled is True
 
 
@@ -474,7 +473,6 @@ def test_fetch_preflight_is_provider_import_free():
             "fiscal_quarter": 3,
             "as_of_date": "2026-07-30",
             "provider": "fmp",
-            "download_authorized": True,
             "timeout_seconds": 10,
             "max_body_bytes": 1000000,
         }

@@ -11,8 +11,8 @@ The fixture clock is fixed at `2026-09-29T12:00:00Z`. The provider data, FMP key
 
 ## Exact wire requests
 
-- `fmp_v2.request.json` is the stdin request for `transcript_tool.py --request-stdin --include-source-payload`; its positive result is `fmp_v2.fetched.json`. The request alone carries network intent through `download_authorized=true`; the legacy `--allow-download` flag is accepted but unnecessary.
-- `motley_candidate_v2.request.json` is the stdin request for `--operation fetch-candidate --include-source-payload`. Production returns `motley_candidate_v2.disabled.json` without HTTP. `motley_candidate_v2.fetched_test_only.json` uses a private test-only provider setting and one fake candidate-page response to preserve a positive 24-key contract example. It is not a production-enabled route.
+- `fmp_v2.request.json` is the stdin request for `transcript_tool.py --request-stdin --include-source-payload`; its positive result is `fmp_v2.fetched.json`. ET-G01: the request carries no download field — the command that asks for a transcript is the collection intent. The legacy `--allow-download` flag is accepted and ignored.
+- `motley_candidate_v2.request.json` is the stdin request for `--operation fetch-candidate --include-source-payload`. `motley_candidate_v2.disabled.json` is the explicitly turned-off free source: it returns without HTTP. `motley_candidate_v2.fetched_test_only.json` uses one fake candidate-page response to preserve a positive 24-key contract example.
 - Negative FMP results cover missing credentials, HTTP 402 entitlement, wrong quarter, and an FY-only malformed request. Every JSON protocol result exits 0; an argparse usage error exits 2.
 
 ## Result meaning and limits

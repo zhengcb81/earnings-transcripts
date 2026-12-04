@@ -1,0 +1,14 @@
+{
+  "schema_version": "earnings-transcript-request/1",
+  "request_id": "et-intent-fetch-fool-001",
+  "ticker": "ACME",
+  "exchange": "nyse",
+  "fiscal_year": 2026,
+  "fiscal_quarter": 2,
+  "as_of_date": "2026-09-30",
+  "provider": "motley_fool",
+  "timeout_seconds": 30,
+  "max_body_bytes": 5000000,
+  "max_response_bytes": 8000000,
+  "max_cost_usd": "0.00"
+}

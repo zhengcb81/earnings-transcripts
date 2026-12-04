@@ -52,6 +52,15 @@ fmp:
   request_timeout: 15
   min_content_length: 200
 
+# ── 来源可用性（ET-G02） ──
+# 每个来源默认可用；这里只用于按需关闭。命令行 --no-motley-fool 与环境变量
+# ET_MOTLEY_FOOL_ENABLED / ET_FMP_ENABLED 的优先级更高（命令行 > 环境 > 配置）。
+providers:
+  motley_fool:
+    enabled: true
+  fmp:
+    enabled: true
+
 # ── MiMo 翻译（默认） ──
 mimo:
   base_url: "https://token-plan-cn.xiaomimimo.com/v1"

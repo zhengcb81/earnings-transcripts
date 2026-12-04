@@ -39,10 +39,16 @@ from ..contracts.transcript_provider_settings import ProviderSettings
 
 
 def _provider_settings(envelope: dict[str, Any]) -> ProviderSettings | None:
+    """The parent's resolved provider availability, or ``None`` when unusable.
+
+    ET-G02: the known keys must be present and boolean. An envelope that also
+    carries an unknown key is still understood — a future parent may add one,
+    and a closed key set would refuse the whole operation instead of the key.
+    """
     raw = envelope.get("provider_settings")
     if not isinstance(raw, dict):
         return None
-    if set(raw) != {"motley_fool_enabled", "fmp_enabled"}:
+    if not {"motley_fool_enabled", "fmp_enabled"}.issubset(raw):
         return None
     if (
         type(raw["motley_fool_enabled"]) is not bool

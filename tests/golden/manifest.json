@@ -17,8 +17,8 @@
       "sha256": "8133e5d90075ba4970568f0f9fbfaf19190c6a6ef1e641c1db0533d0e3572bda"
     },
     "fmp_v2.request.json": {
-      "bytes": 318,
-      "sha256": "3e76b12cab53275c7244e4782a1ddb44de4122080a474f85d2a725f249ab8842"
+      "bytes": 287,
+      "sha256": "1e836eaa2a67bd7e4979b00d2f697e02461af9d5e3c8c10c38143c7829f5a3cb"
     },
     "fmp_v2.wrong_quarter.json": {
       "bytes": 171,
@@ -33,8 +33,8 @@
       "sha256": "35469e35d91149f175ba15118ef10b4825eda265f2c58fe063300907e2acde6a"
     },
     "motley_candidate_v2.request.json": {
-      "bytes": 612,
-      "sha256": "f0bc5f8eb8112ef31e5f4c355295a79b7de6fa8d6c5220922b58c99226b59015"
+      "bytes": 581,
+      "sha256": "5aec491ebe04a7b786754896bafec83b383ce3d7bd2f02d1c94e70a7eea4d63f"
     }
   },
   "fixed_retrieved_at": "2026-09-29T12:00:00Z",

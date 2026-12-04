@@ -145,7 +145,7 @@ FB-ET 施工卡（[卡](docs/plans/feedback-loop-2026-11-17/FB-ET.md)）在本�
 
 | 名称 | 值 | 说明 |
 |---|---|---|
-| 请求 | `earnings-transcript-request/1` | 严格字段：schema_version / request_id / ticker / exchange / fiscal_year / fiscal_quarter / as_of_date / provider / download_authorized / timeout_seconds / max_body_bytes（必需）+ max_response_bytes / max_cost_usd（可选） |
+| 请求 | `earnings-transcript-request/1` | 严格字段：schema_version / request_id / ticker / exchange / fiscal_year / fiscal_quarter / as_of_date / provider / timeout_seconds / max_body_bytes（必需）+ max_response_bytes / max_cost_usd（可选）；旧 `download_authorized` 仍被接受但忽略 |
 | 候选请求 | `earnings-transcript-candidate-fetch-request/1` | 额外严格绑定 candidate（`provider_document_id` / `source_url` / `published_date`） |
 | 发现结果 | `earnings-transcript-discovery-result/1` | 只含候选元数据，不取正文 |
 | 结果 | `earnings-transcript-result/1` | 默认；未翻译正文 + provider payload SHA-256 + canonical content SHA-256 |
@@ -160,8 +160,8 @@ FB-ET 施工卡（[卡](docs/plans/feedback-loop-2026-11-17/FB-ET.md)）在本�
 - **两阶段（仅支持 discovery 的 provider，即 Motley Fool）**：`--operation discover` 只回候选元数据 → `--operation fetch-candidate` 绑定同一候选只取一次正文。
   一步式 `--operation fetch` 只是向后兼容路径，**不允许生产集成使用**（见 `README.md` 与本文件「开放 wire 与依赖」第 3 条）。
 - **FMP 只有精确 `fetch`**：`--capabilities` 中 FMP 的 `discover` / `fetch-candidate` 为 `supported: false`。FMP 的 `date` 是**会议日**，不是已验证发表日；结果因此是 `call_date` + `publication_date: null` + `as_of_cutoff_verified: false`，下游不得当成发表时间。
-- **网络意图唯一**：`download_authorized` 是唯一网络开关；旧 `--allow-download` 仍被接受但**不能**覆盖 `false` 的请求字段。
-- **默认禁用**：Motley Fool 在 fetch / discover / fetch-candidate 三个入口默认禁用（`enabled: false`），任务意图不解除禁用、也不代表账户能力。
+- **网络意图由命令表达**（ET-G01）：请求不再携带 `download_authorized`；旧字段仍被接受但**忽略**，旧 `--allow-download` 仍被接受但为空操作。请求本身不能开关网络。
+- **免费源默认可用**（ET-G02）：Motley Fool 在 fetch / discover / fetch-candidate 三个入口默认可用（`enabled: true`）；需要零外发时用 `--no-motley-fool`、`ET_MOTLEY_FOOL_ENABLED=0` 或 `config.yaml` 的 `providers.motley_fool.enabled: false` 显式关闭（命令行 > 环境 > 组合应用固定值 > 配置 > 默认），此时具名 `unavailable/provider_disabled`。
 - **有界**：共享 deadline（1–60 秒）、listing 2 MiB、FMP 响应 16 MiB、canonical 正文 1 B–10 MiB、原始载荷编码上限 24 MiB；Motley Fool 最多 3 次同主机跳转，跨主机跳转与全部 FMP 跳转一律拒绝。
 - **状态**：`fetched` / `not_found` / `ambiguous` / `unsupported` / `unavailable` / `not_authorized` / `rate_limited` / `provider_error` / `deadline_exceeded` / `content_too_large` / `provenance_rejected` / `invalid_request`。
   缺 key → `unavailable/provider_credentials_missing`；HTTP 402 → `unavailable/provider_entitlement_required`；HTTP 429 → `rate_limited/provider_http_429`。

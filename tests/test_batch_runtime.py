@@ -90,19 +90,39 @@ def run_main(
 # ── provider gates & zero-HTTP paths ───────────────────────────────
 
 
-def test_default_fool_real_run_is_disabled_with_zero_http(tmp_path, monkeypatch):
+def test_default_fool_real_run_now_reaches_the_free_source(tmp_path, monkeypatch):
+    """ET-G02: the public free source is available in the default settings."""
+    calls_file = tmp_path / "calls.jsonl"
+    rc = run_main(
+        monkeypatch,
+        ["--periods", "2026Q2", "--output", str(tmp_path / "out")],
+        calls_file=calls_file,
+        responses={
+            QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q2_URL)),
+            Q2_URL: FakeResponse(Q2_URL, transcript_html()),
+        },
+    )
+    assert rc == 0
+    assert get_urls(calls_file) == [QUOTE_URL, Q2_URL]
+    assert (tmp_path / "out" / "ACME" / "ACME_Q2_2026_earnings_call.txt").exists()
+
+
+def test_explicitly_disabled_fool_real_run_is_a_zero_http_refusal(
+    tmp_path, monkeypatch
+):
     calls_file = tmp_path / "calls.jsonl"
     rc = run_main(
         monkeypatch,
         ["--periods", "2026Q2", "--output", str(tmp_path / "out")],
         calls_file=calls_file,
         responses={},
+        settings=ProviderSettings(motley_fool_enabled=False),
     )
     assert rc == 1
     assert get_urls(calls_file) == []
 
 
-def test_default_fool_list_is_disabled_with_zero_http_and_no_writes(
+def test_explicitly_disabled_fool_list_is_a_zero_http_refusal(
     tmp_path, monkeypatch, capsys
 ):
     out = tmp_path / "out"
@@ -112,10 +132,30 @@ def test_default_fool_list_is_disabled_with_zero_http_and_no_writes(
         ["--list", "--periods", "2026Q2", "--output", str(out)],
         calls_file=calls_file,
         responses={},
+        settings=ProviderSettings(motley_fool_enabled=False),
     )
     assert rc == 1
     assert get_urls(calls_file) == []
     assert "provider_disabled" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_default_fool_list_reaches_the_free_source_with_metadata_only(
+    tmp_path, monkeypatch, capsys
+):
+    """ET-G02: the default settings list the free source; no body is fetched."""
+    out = tmp_path / "out"
+    calls_file = tmp_path / "calls.jsonl"
+    rc = run_main(
+        monkeypatch,
+        ["--list", "--periods", "2026Q2", "--output", str(out)],
+        calls_file=calls_file,
+        responses={QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q1_URL, Q2_URL))},
+    )
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert get_urls(calls_file) == [QUOTE_URL]
+    assert Q2_URL in captured.out
     assert not out.exists()
 
 
@@ -231,7 +271,9 @@ def test_usage_validation_exits_2(tmp_path, monkeypatch, capsys):
     cases = [
         ["--periods", "2025Q4,garbage", "--output", str(tmp_path / "a")],
         ["--periods", "2025Q4", "--quarters", "2", "--output", str(tmp_path / "b")],
-        ["--max-requests", "0", "--periods", "2025Q4", "--output", str(tmp_path / "c")],
+        # ET-G01/ET-G02: an explicit zero request budget is a named limit, so
+        # only a negative request count is a usage error now.
+        ["--max-requests", "-1", "--periods", "2025Q4", "--output", str(tmp_path / "c")],
         ["--max-seconds", "0", "--periods", "2025Q4", "--output", str(tmp_path / "d")],
         ["--list", "--dry-run", "--periods", "2025Q4", "--output", str(tmp_path / "e")],
     ]
@@ -381,7 +423,6 @@ def test_expired_batch_budget_starts_no_worker(tmp_path):
         {
             "ticker": "ACME", "exchange": "nyse", "as_of_date": "2026-09-30",
             "request_id": "zero-budget-1", "timeout_seconds": 1,
-            "download_authorized": True,
         },
     )
     assert outcome is None
@@ -1261,10 +1302,12 @@ def test_subprocess_fmp_list_real_exit_path(tmp_path):
     assert not out.exists()
 
 
-def test_subprocess_default_disabled_explicit_periods_exit_path(tmp_path):
+def test_subprocess_explicitly_disabled_fool_exit_path(tmp_path):
+    """ET-G02: the real command refuses the free source when it is turned off."""
     out = tmp_path / "out"
     completed = _run_cli_subprocess(
         "--ticker", "MSFT", "--periods", "2026Q2", "--output", str(out),
+        "--no-motley-fool",
     )
     assert completed.returncode == 1
     assert "provider_disabled" in completed.stderr
