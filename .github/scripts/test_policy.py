@@ -21,6 +21,15 @@ receipts = load("receipt")
 
 
 class ModulePolicy(unittest.TestCase):
+    def test_ci_receipt_change_does_not_select_business_receipt_tests(self):
+        from unittest.mock import patch
+
+        files = b".github/scripts/test_policy.py\0tests/test_business_receipt.py\0"
+        with patch.object(ci, "git", return_value=files), patch.object(
+            ci, "diff", return_value=[".github/scripts/receipt.py"]
+        ):
+            self.assertEqual(ci.module_plan("main", []), [".github/scripts/test_policy.py"])
+
     def test_references_and_explicit_paths(self):
         from unittest.mock import patch
 

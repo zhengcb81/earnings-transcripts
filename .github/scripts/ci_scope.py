@@ -1,6 +1,7 @@
 """Select owner tests and identify equivalent CI inputs. Run from the repository root."""
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -142,17 +143,69 @@ def output(name, value):
     print(f"{name}={value}")
 
 
+def workflow_file(path):
+    return (
+        path.startswith((".github/", ".githooks/")) or path == ".pre-commit-config.yaml"
+    )
+
+
+def changed_test_nodes(base, path):
+    """For a mixed test file, keep only edited test functions when every hunk is inside one."""
+    if not Path(path).is_file():
+        return []
+    patch = git("diff", "-U0", "--no-renames", base + "...HEAD", "--", path).decode(
+        errors="replace"
+    )
+    hunks = [
+        (int(a), int(b or 1))
+        for a, b in re.findall(r"^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@", patch, re.M)
+    ]
+    tree = ast.parse(Path(path).read_text(encoding="utf-8-sig"))
+    funcs = [
+        f
+        for f in tree.body
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and f.name.startswith("test_")
+    ]
+    nodes = set()
+    for line, size in hunks:
+        enclosing = next(
+            (
+                f
+                for f in funcs
+                if min([f.lineno, *[d.lineno for d in f.decorator_list]]) <= line
+                and line + max(size - 1, 0) <= f.end_lineno
+            ),
+            None,
+        )
+        if not enclosing:
+            return [path]
+        nodes.add(path + "::" + enclosing.name)
+    return sorted(nodes)
+
+
 def module_plan(base, explicit):
     tracked = {os.fsdecode(p) for p in git("ls-files", "-z").split(b"\0") if p}
     changes = [p for p in diff(base) if not description(p)]
     if not changes:
         return []
-    if any(p.startswith((".github/scripts/", ".github/workflows/")) for p in changes):
+    if any(workflow_file(p) for p in changes):
         explicit = [*explicit, ".github/scripts/test_policy.py"]
-    picked = select(changes, tracked, explicit)
+        changes = [p for p in changes if not workflow_file(p) and p != "AGENTS.md"]
+        if all(test_file(p) for p in changes):
+            nodes = [
+                node for path in changes for node in changed_test_nodes(base, path)
+            ]
+            return select([], tracked, [*explicit, *nodes])
     policy = json.loads(
         Path(".github/scripts/module-tests.json").read_text(encoding="utf-8")
     )
+    roots = tuple(r.rstrip("/") + "/" for r in policy["roots"])
+    auto = {p for p in tracked if p.startswith(roots)}
+    # Explicit consumer tests (and tests changed by the PR) may have their own root.
+    auto.update(p for p in changes if p in tracked and test_file(p))
+    auto.update(n.split("::")[0] for n in explicit if n.split("::")[0] in tracked)
+    picked = select(changes, auto, explicit)
     if not picked:
         picked = policy["smoke"]
         if not all(p in tracked for p in picked):
