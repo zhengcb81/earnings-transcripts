@@ -1,5 +1,12 @@
 # S6 P3-08 实施与证据
 
+## 2026-12-04 ET-G01 / ET-G02 独立接收
+
+- 作者冻结版 `5176ae5bac774cbb8d2116e524d5fbcceb20fffa` 的 [GitHub 旧批次](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47230980178) 在 Ubuntu、Windows 六分片和覆盖汇总均成功。同版保留为原候选证据。正式主线 `39098623303eca930be0137638a928ad9f307039` 的新增内容仅为 CI 调度与 PWF，六分片的执行命令、环境和覆盖汇总保持一致。
+- 接收独审核对了旧请求的兼容性、配置优先级、费用和请求计数归属、零下载命令、本地原件复用与原语言合同。复现了一处装配遗漏：`transcript-tool` 的配置关闭未进入能力描述和执行。先在公开命令用原离线矩阵复现红例，再调用 ET 既有配置装载器统一该路径。使用 `ET_CONFIG_PATH` 验证能力和实际 fetch 决定一致且请求计数为零。历史状态词保留供旧回执冷读。
+- 接收定向命令 `python -m pytest -q tests/test_et_intent_cli_matrix.py tests/test_launch_capability_contract.py`，Windows 29 项通过。前轮定向检查中，其他 107 个设置、费用、真实进程协议与边界案例通过。保存正式候选后，全量仅由发布工作流执行一轮。合成原文和传输夹具在独立临时目录，未使用凭据、生产原件或外部请求。
+- 本轮只改 ET 项目。FF 可复用请求在 `tests/fixtures/et_intent/`。正式发布以 [PR #9](https://github.com/zhengcb81/earnings-transcripts/pull/9) 验收记录为准。
+
 ## 2026-12-02　ET-G05 验收发布
 
 正式 [PR #7](https://github.com/zhengcb81/earnings-transcripts/pull/7) 已合入 `main@fa245a0cf`。同版 [CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/46989898835) 七项全绿、定向 425 项，另有实体 wheel 七个公开入口正反例。合成测试临时根恢复。[ET-G05 交接](../s6-p3-08-et/review/p3-r08/et-g05/handoff.md)

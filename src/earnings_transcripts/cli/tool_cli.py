@@ -19,6 +19,7 @@ from ..observability import transcript_feedback
 from ..runtime.retrieval_lifecycle import RetrievalTrace
 from ..observability.runtime_logging import EntryDiagnostics
 from ..observability.runtime_scope import public_request, safe_public_word, step_id
+from ..storage.config import load_config
 from ..contracts.transcript_contracts import (
     ADAPTER_VERSION,
     DISCOVERY_RESULT_SCHEMA,
@@ -274,11 +275,14 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
         transcript_feedback.finalize_delivery(recorder)
         return code
     runtime.machine_stderr = args.report_usage and not (args.capabilities or args.flush_observations)
-    # ET-G02: one resolved pair of provider switches serves the capability
-    # description, the preflight gate and the worker, so they cannot disagree
-    # about which source a request will actually reach.
+    if args.flush_observations:
+        transcript_feedback.finalize_delivery(initialize_recorder())
+        return 0
+    runtime.stage = "provider-settings"
     provider_settings = provider_settings_from_sources(
-        disable_motley_fool=args.no_motley_fool, base=app.provider_settings
+        config=load_config(optional=True) if app.provider_settings is None else None,
+        disable_motley_fool=args.no_motley_fool,
+        base=app.provider_settings,
     )
     if args.capabilities:
         result = {
@@ -298,9 +302,6 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
         )
         return 0
     recorder = initialize_recorder()
-    if args.flush_observations:
-        transcript_feedback.finalize_delivery(recorder)
-        return 0
     identity = (recorder.run_id, recorder.attempt_id) if recorder is not None else runtime.identity
     invocation = RetrievalTrace.create("transcript-tool", None, identity)
     invocation.emit("invocation_started", requested_operation=args.operation, usage=None)

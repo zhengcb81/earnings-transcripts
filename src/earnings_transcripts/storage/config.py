@@ -7,22 +7,27 @@ from pathlib import Path
 from ..observability.runtime_logging import EntryDiagnostics, configure_run_logging
 
 
-def load_config(config_path: Path | None = None) -> dict:
-    """加载显式配置；源码方式仍默认使用同目录的 config.yaml。"""
-    import yaml  # 延迟导入，仅此处使用
-
+def load_config(config_path: Path | None = None, *, optional: bool = False) -> dict:
+    """Load the configured file, using the repo config for source launches."""
     if config_path is None:
         configured = os.environ.get("ET_CONFIG_PATH")
         if configured:
             config_path = Path(configured)
         elif __package__.startswith("src."):
             config_path = Path(__file__).resolve().parents[3] / "config.yaml"
+        elif optional:
+            return {}
         else:
             raise FileNotFoundError("set ET_CONFIG_PATH for the installed ET commands")
-    if not config_path.exists():
-        raise FileNotFoundError(f"Config not found: {config_path}")
-    with open(config_path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    try:
+        with config_path.open(encoding="utf-8") as stream:
+            import yaml  # Import only if there is a file to parse.
+
+            return yaml.safe_load(stream)
+    except FileNotFoundError:
+        if optional:
+            return {}
+        raise FileNotFoundError(f"Config not found: {config_path}") from None
 
 
 def get_path(cfg: dict, key: str) -> Path:

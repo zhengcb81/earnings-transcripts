@@ -80,6 +80,7 @@ def run_tool(
     monkeypatch.setattr(sys, "stderr", stderr)
     rc = run_tool_with_fixtures(
         argv,
+        _provider_settings=None,
         _launch_worker=fixture_worker(LAUNCHER, spec),
         _retrieval_temp_root=temp_root,
     )
@@ -123,15 +124,30 @@ def test_matrix_default_free_source_succeeds(monkeypatch, tmp_path):
     )
 
 
-def test_matrix_explicitly_disabled_free_source_is_refused(monkeypatch, tmp_path):
+@pytest.mark.parametrize("disable_via", ["command", "configuration"])
+def test_matrix_explicitly_disabled_free_source_is_refused(monkeypatch, tmp_path, disable_via):
     """2. Turning the free source off is explicit, named and makes no request."""
     calls_file = tmp_path / "calls.jsonl"
     temp_root = tmp_path / "rt"
     temp_root.mkdir()
     spec = fake_spec({}, calls_file=calls_file)
+    monkeypatch.delenv(ENV_MOTLEY_FOOL_ENABLED, raising=False)
+    switch = ["--no-motley-fool"] if disable_via == "command" else []
+    if disable_via == "configuration":
+        config = tmp_path / "config.yaml"
+        config.write_text("providers:\n  motley_fool:\n    enabled: false\n", encoding="utf-8")
+        monkeypatch.setenv("ET_CONFIG_PATH", str(config))
+    capability_rc, capabilities = run_tool(
+        monkeypatch, ["--capabilities", *switch], {}, spec=spec, temp_root=temp_root,
+    )
+    assert capability_rc == 0
+    assert all(
+        not operation["enabled"]
+        for operation in capabilities["providers"]["motley_fool"].values()
+    )
     rc, result = run_tool(
         monkeypatch,
-        ["--request-stdin", "--no-motley-fool"],
+        ["--request-stdin", *switch],
         make_request(timeout_seconds=30),
         spec=spec,
         temp_root=temp_root,
@@ -145,7 +161,8 @@ def test_matrix_explicitly_disabled_free_source_is_refused(monkeypatch, tmp_path
     assert urls == []
     _record(
         "explicitly_disabled_free_source",
-        entry="transcript_tool --request-stdin --no-motley-fool",
+        entry="transcript_tool --request-stdin",
+        disable_via=disable_via,
         provider=result["provider"],
         status=result["status"],
         error_code=result.get("error_code"),
