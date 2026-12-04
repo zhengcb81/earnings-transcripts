@@ -1,5 +1,7 @@
 # Progress · ET-G01 / ET-G02
 
+2026-12-04 接收已完成。作者记录以下保留作施工历史。接收独审、配置遗漏修复、两平台正式批次与主线发布见 [S6 本仓 PWF](../../docs/plans/s6-et-p3-08/progress.md#2026-12-04-et-g01--et-g02-独立接收)。
+
 工区 `C:/Temp/s6a/g8-et-intent`，分支 `codex/s6-g8-et-intent`，
 基线 `569528fa0b34bcfd5bb82e07a4b58b4873533b3d`（ET 正式 main）。
 

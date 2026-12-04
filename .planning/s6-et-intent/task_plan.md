@@ -17,7 +17,7 @@ FF 的请求构造、CWP 入库由总控做组合验收；ET-G05（历史正文�
 **ET-G02（免费源默认可用 + 一处解析）**：`ProviderSettings.motley_fool_enabled` 默认 `True`；
 `provider_settings_from_sources()` 是**唯一**解析处，优先级为
 命令行 `--no-motley-fool` > 环境 `ET_MOTLEY_FOOL_ENABLED` / `ET_FMP_ENABLED` >
-配置 `providers.<name>.enabled` > 应用实例固定值 > 内置默认。
+应用实例固定值 > 配置 `providers.<name>.enabled` > 内置默认。
 同一份解析结果同时服务 `--capabilities` 描述、preflight 门与 worker 信封，
 因此「描述的源」与「执行的源」不可能不一致。
 
@@ -45,5 +45,4 @@ FF 的请求构造、CWP 入库由总控做组合验收；ET-G05（历史正文�
 
 ## 当前状态
 
-A、B 完成；C 进行中（矩阵已跑，本仓全量用例待复跑，独审待做）。
-余项见 `progress.md`。
+A、B、C 已完成，ET-G01/G02 已合入 `main@138c394`。作者的本地过程收据保留在本目录，接收独审、修复与正式发布以 [S6 本仓 PWF](../../docs/plans/s6-et-p3-08/progress.md#2026-12-04-et-g01--et-g02-独立接收) 为准。

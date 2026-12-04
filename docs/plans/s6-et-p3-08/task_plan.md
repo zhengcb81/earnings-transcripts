@@ -4,6 +4,8 @@
 
 [PR #9](https://github.com/zhengcb81/earnings-transcripts/pull/9) 负责取消逐请求下载许可并统一供应商选择。单文档工具和批量入口使用同一配置解析规则，旧请求字段继续兼容。显式关闭、无凭据、真实限额和本地复用由各自责任层处理。FF 请求构造和 CWP 入库的组合验收由总控负责。[本仓复核](progress.md#2026-12-04-et-g01--et-g02-独立接收)
 
+本卡已并入 [ET 主线 `138c394`](https://github.com/zhengcb81/earnings-transcripts/commit/138c394d576fc2c52576fcd0a79a752aad2ea4ea)，与正式受测树完全相同。此卡的发布与验收记录以该本仓复核为准。
+
 ## 2026-12-04 · 模块定向检查与发布批次
 
 执行[S6 总控规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)。本仓版本和测试入口如下。

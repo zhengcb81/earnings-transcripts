@@ -7,6 +7,7 @@
 - 接收定向命令 `python -m pytest -q tests/test_et_intent_cli_matrix.py tests/test_launch_capability_contract.py`，Windows 29 项通过。前轮定向检查中，其他 107 个设置、费用、真实进程协议与边界案例通过。保存正式候选后，全量仅由发布工作流执行一轮。合成原文和传输夹具在独立临时目录，未使用凭据、生产原件或外部请求。
 - `08100f7` 的[普通 PR 检查](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47442988381)和[正式批次](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47443533535)在两个平台上发现同一根因。为了兼容必需配置的提示，装载器对真实文件失败另造了一个 `FileNotFoundError`。F4 冷读出现两层记录，源码检查同样指出该包装。共同修复是保留真实原异常，把提示格式交给已有 CLI 映射；可选配置缺失继续复用默认值。保留原断言，Windows 缺配置的 audit、scraper 原作业冷读和公开工具矩阵合计 32 项通过，`python -m quality.source_checks` 无新增问题。失败版及其收据不计为正式通过。
 - 本轮只改 ET 项目。FF 可复用请求在 `tests/fixtures/et_intent/`。正式发布以 [PR #9](https://github.com/zhengcb81/earnings-transcripts/pull/9) 验收记录为准。
+- 冻结候选 `605604a864db23a584015146bcd21f7e21f4f0cb` 的[正式批次](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47444466479)全部通过。Windows 与 Ubuntu 各 968 项，六个分片、覆盖汇总和发布收据成功，覆盖报告 `issues=[]`。输入指纹 `3eb96f4da9d594eba9a8a0c141b489d916cf481497fd2c1113b2b7573738cdad`。总控复核后按已验 head 合并 [PR #9](https://github.com/zhengcb81/earnings-transcripts/pull/9)，主线 `138c394d576fc2c52576fcd0a79a752aad2ea4ea` 与受测树无差异。本轮生成的 pytest 临时目录已清理。发布回执属于 PWF 更新，沿用同一受测输入与成功批次。
 
 ## 2026-12-02　ET-G05 验收发布
 
