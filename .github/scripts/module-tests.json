@@ -1,0 +1,12 @@
+{
+  "smoke": [
+    "tests/test_launch_capability_contract.py"
+  ],
+  "marks": {
+    "linux": "not live",
+    "windows": "not live"
+  },
+  "roots": [
+    "tests"
+  ]
+}
