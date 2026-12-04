@@ -202,7 +202,7 @@ def main(argv: list[str] | None = None, *, runtime: EntryDiagnostics) -> int:
                 runtime=runtime,
                 error=exc,
             )
-            sys.stderr.write(f"error: {redact_text(str(exc))}\n")
+            sys.stderr.write(f"error: Config not found: {redact_text(str(exc))}\n")
             return EXIT_FAILURE
         runtime.stage = "input-resolution"
         root = (args.root or get_path(cfg, "transcripts_dir")).resolve()

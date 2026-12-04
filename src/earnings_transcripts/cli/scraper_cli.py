@@ -270,7 +270,7 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
                 runtime=runtime,
                 error=exc,
             )
-            print(redact_text(f"error: {exc}"), file=sys.stderr)
+            print(redact_text(f"error: Config not found: {exc}"), file=sys.stderr)
             return EXIT_FAILURE
         runtime.stage = "company-selection"
         if args.output is not None:

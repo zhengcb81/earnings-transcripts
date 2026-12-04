@@ -27,7 +27,7 @@ def load_config(config_path: Path | None = None, *, optional: bool = False) -> d
     except FileNotFoundError:
         if optional:
             return {}
-        raise FileNotFoundError(f"Config not found: {config_path}") from None
+        raise
 
 
 def get_path(cfg: dict, key: str) -> Path:
