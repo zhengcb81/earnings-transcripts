@@ -311,13 +311,19 @@ def test_body_size_limit_is_enforced():
     assert result["status"] == "content_too_large"
 
 
-def test_request_schema_rejects_unknown_fields():
-    session = FakeSession({})
+def test_request_extension_fields_are_tolerated():
+    """ET-G03: a caller may add extension keys; the required subset still decides."""
+    session = FakeSession({
+        QUOTE_URL: FakeResponse(QUOTE_URL, quote_html(Q2_URL)),
+        Q2_URL: FakeResponse(Q2_URL, transcript_html()),
+    })
     result = fetch_transcript(
-        make_request(unreviewed_option=True), session_factory=lambda: session, provider_settings=ProviderSettings(motley_fool_enabled=True)
+        make_request(unreviewed_option=True, caller_trace={"step": 1}),
+        session_factory=lambda: session,
+        provider_settings=ProviderSettings(motley_fool_enabled=True),
     )
-    assert result["status"] == "invalid_request"
-    assert session.calls == []
+    assert result["status"] == "fetched"
+    assert len(session.calls) == 2
 
 
 def test_cli_legacy_download_field_is_not_a_gate_and_the_command_decides():
@@ -909,14 +915,18 @@ def test_w06_fmp_wrong_scope_cannot_be_reclassified_as_cutoff():
         assert result.get("error_code") != "call_after_as_of"
 
 
-def test_w06_fmp_multiple_candidates_keep_existing_ambiguity():
+def test_w06_fmp_multiple_candidates_pick_the_newest_eligible_edition():
+    """ET-G04: same-subject versions are ordered, the as-of cutoff still decides."""
     current = json.loads(fmp_payload(date="2026-07-20"))[0]
     future = json.loads(fmp_payload(date="2026-07-22"))[0]
-    for rows in ([current, future], [future, dict(future)]):
-        result = _fmp_cutoff_result(json.dumps(rows).encode("utf-8"))
-        assert result["status"] == "ambiguous"
-        assert result["candidate_count"] == 2
-        assert "error_code" not in result
+    result = _fmp_cutoff_result(json.dumps([current, future]).encode("utf-8"))
+    assert result["status"] == "fetched"
+    assert result["call_date"] == "2026-07-20"
+    assert "version_selection" not in result  # one eligible edition, nothing to choose
+    missing = _fmp_cutoff_result(json.dumps([future, dict(future)]).encode("utf-8"))
+    assert missing["status"] == "not_found"
+    assert missing["error_code"] == "call_after_as_of"
+    assert missing["candidate_count"] == 0
 
 
 def test_w06_motley_fetch_and_discover_preserve_target_publication_cutoff():

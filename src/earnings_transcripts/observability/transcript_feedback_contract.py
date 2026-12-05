@@ -83,6 +83,9 @@ REASON_STATUS = {
     "publication_after_as_of": "not_found",
     # batch-only period resolution
     "need_explicit_periods": "period_unresolved",
+    # batch-only target lock (ET-G06): another writer owns this exact target,
+    # so this item obtained no source material from any provider in this run.
+    "target_lock_held": "unavailable",
 }
 
 #: Issue keys are the owner-approved rule signatures of a deviation.

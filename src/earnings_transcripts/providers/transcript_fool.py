@@ -252,6 +252,12 @@ def candidate_entries(
 def validate_candidate_fetch_request(
     value: Any,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Validate one bound-candidate request as a tolerant reader.
+
+    ET-G03: the fields this decision reads must be present; a caller may add
+    extension fields at the top level and inside the candidate without being
+    refused. The identity checks on the candidate's URL and period still decide.
+    """
     top_level_fields = {
         "schema_version",
         "request_id",
@@ -266,20 +272,12 @@ def validate_candidate_fetch_request(
         "candidate",
     }
     candidate_fields = {"provider_document_id", "source_url", "published_date"}
-    if (
-        not isinstance(value, dict)
-        or not top_level_fields.issubset(value)
-        or set(value)
-        - top_level_fields
-        # ET-G01: the removed download gate. A legacy candidate request may
-        # still carry it; the value is ignored, never a decision.
-        - {"max_response_bytes", "download_authorized"}
-    ):
+    if not isinstance(value, dict) or not top_level_fields.issubset(value):
         raise InvalidRequest()
     if value["schema_version"] != CANDIDATE_FETCH_REQUEST_SCHEMA:
         raise InvalidRequest()
     candidate = value["candidate"]
-    if not isinstance(candidate, dict) or set(candidate) != candidate_fields:
+    if not isinstance(candidate, dict) or not candidate_fields.issubset(candidate):
         raise InvalidRequest()
     base_request = {
         key: value[key]

@@ -400,9 +400,7 @@ def test_capabilities_cli_is_provider_import_free():
     assert capability["providers"]["fmp"]["fetch"]["supported"] is True
     assert capability["providers"]["fmp"]["discover"]["supported"] is False
     assert capability["providers"]["motley_fool"]["fetch"]["enabled"] is True
-    assert capability["providers"]["fmp"]["fetch"]["supported_exchanges"] == [
-        "auto", "nasdaq", "nyse"
-    ]
+    assert capability["providers"]["fmp"]["fetch"]["supported_exchanges"] == ["*"]
 
     # Full golden from the pure settings module: the provider-free CLI path must
     # produce exactly the same descriptor, not a similar subset.
@@ -490,8 +488,9 @@ def test_fetch_preflight_is_provider_import_free():
     assert result.returncode == 0, result.stderr
     observed = json.loads(result.stdout)
     assert observed["rc"] == 0
-    assert observed["result"]["status"] == "unsupported"
-    assert observed["result"]["error_code"] == "unsupported_market"
+    # ET-G03: the exchange hint never blocks FMP; the missing credential decides.
+    assert observed["result"]["status"] == "unavailable"
+    assert observed["result"]["error_code"] == "provider_credentials_missing"
     assert observed["blocked_loaded"] == []
 
 

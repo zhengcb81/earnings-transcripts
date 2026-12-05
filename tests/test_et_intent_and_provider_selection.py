@@ -89,8 +89,13 @@ def test_legacy_values_are_accepted_and_ignored(legacy_value):
 
 def test_legacy_field_is_never_a_schema_error():
     assert validate_request(make_legacy_request())["ticker"] == "ACME"
+    # ET-G03: an unknown extension key is carried, not turned into a schema error.
+    assert validate_request(make_request(unreviewed_option=True))["ticker"] == "ACME"
+    # A missing required field is still refused.
+    broken = make_request()
+    broken.pop("ticker")
     with pytest.raises(InvalidRequest):
-        validate_request(make_request(unreviewed_option=True))
+        validate_request(broken)
 
 
 def test_candidate_request_keeps_working_with_the_legacy_field():

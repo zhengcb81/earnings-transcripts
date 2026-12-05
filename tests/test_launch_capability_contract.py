@@ -28,10 +28,9 @@ def minimal_synthetic_environment(monkeypatch, tmp_path):
 
 
 
-@pytest.mark.parametrize("exchange,reason", [("HKEX", "unsupported_market"),
-                                           ("TOKYO", "unsupported_exchange"),
-                                           ("NASDAQ", "provider_credentials_missing")])
-def test_real_cli_classifies_exchange_before_http(exchange, reason):
+@pytest.mark.parametrize("exchange", ["HKEX", "TOKYO", "NASDAQ"])
+def test_real_cli_never_blocks_fmp_on_the_exchange_hint(exchange):
+    """ET-G03: FMP's request carries no exchange, so its value cannot refuse it."""
     env = dict(os.environ)
     env.pop("FMP_API_KEY", None)
     env.pop("FMP_API_KEY_FILE", None)
@@ -41,18 +40,37 @@ def test_real_cli_classifies_exchange_before_http(exchange, reason):
         input=json.dumps(request).encode(), capture_output=True, env=env, timeout=15, check=False)
     assert completed.returncode == 0
     result, usage = json.loads(completed.stdout), json.loads(completed.stderr)
-    assert result["error_code"] == reason
-    assert result["status"] == ("unsupported" if reason.startswith("unsupported") else "unavailable")
+    assert result["error_code"] == "provider_credentials_missing"
+    assert result["status"] == "unavailable"
     assert usage["usage_complete"] is True
     assert usage["usage"]["requests_used"] == 0
     assert usage["usage"]["response_bytes_used"] == 0
 
 
+@pytest.mark.parametrize("exchange,reason", [("HKEX", "unsupported_market"),
+                                           ("TOKYO", "unsupported_exchange")])
+def test_real_cli_keeps_the_free_sources_own_market_scope(exchange, reason):
+    """ET-G03: the exchange hint still describes the free source's own pages."""
+    env = dict(os.environ)
+    request = make_request(provider="motley_fool", ticker="MSFT", exchange=exchange)
+    completed = subprocess.run([sys.executable, str(ROOT / "transcript_tool.py"),
+        "--request-stdin", "--include-source-payload", "--report-usage"],
+        input=json.dumps(request).encode(), capture_output=True, env=env, timeout=15, check=False)
+    assert completed.returncode == 0
+    result, usage = json.loads(completed.stdout), json.loads(completed.stderr)
+    assert result["error_code"] == reason
+    assert result["status"] == "unsupported"
+    assert usage["usage"]["requests_used"] == 0
+
+
 def test_descriptor_exposes_market_exchange_dimensions_without_account_claim():
     capability = provider_operation_capability("fmp", "fetch")
-    assert capability["supported_markets"] == ["US"]
-    assert capability["supported_exchanges"] == ["auto", "nasdaq", "nyse"]
+    assert capability["supported_markets"] == ["*"]
+    assert capability["supported_exchanges"] == ["*"]
     assert capability["entitlement"] == "runtime_unknown"
+    free = provider_operation_capability("motley_fool", "fetch")
+    assert free["supported_markets"] == ["US"]
+    assert free["supported_exchanges"] == ["auto", "nasdaq", "nyse"]
 
 
 @pytest.mark.parametrize("kind,reason", [("absent", "provider_credentials_file_unavailable"),
