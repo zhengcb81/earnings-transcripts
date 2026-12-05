@@ -106,8 +106,11 @@ class ReaderHandler(BaseHTTPRequestHandler):
         runtime = getattr(getattr(self, "server", None), "runtime", None)
         if runtime is not None:
             facts["run_id"], facts["attempt_id"] = runtime.identity
-        append_failure(root / "logs" / "reader_access.log", facts,
-                       report=_report_http_log_failure)
+        if not append_failure(root / "logs" / "reader_access.log", facts,
+                              report=_report_http_log_failure):
+            # The writer callback already carried the warning; the refusal is
+            # never re-raised into the HTTP handler.
+            return
 
 
 class ReaderServer(HTTPServer):

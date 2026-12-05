@@ -54,6 +54,15 @@ def _exception_label(field: bytes) -> str | None:
     return name if _matches(_TYPE, name) else None
 
 
+def note_pipe_failure(owner: "WorkerStderr", error: BaseException) -> None:
+    """Keep a broken child pipe on the worker facts without writing to stderr.
+
+    The supervisor's stderr may itself be the machine channel, so the failure
+    is recorded rather than written.
+    """
+    owner.pipe_failure = type(error).__name__
+
+
 def safe_exception_types(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -129,6 +138,7 @@ class WorkerStderr:
         self.type_hint: str | None = None
         self.exception_trace: list[ExceptionFact] = []
         self.diagnostic_write_error: str | None = None
+        self.pipe_failure: str | None = None
         self._reader = Thread(target=self._drain, args=(stream,), daemon=True)
         self._reader.start()
 
@@ -160,8 +170,10 @@ class WorkerStderr:
                                 self.type_hint = label
                                 in_traceback = False
                     continuation = not chunk.endswith(b"\n")
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as error:
+            # A broken pipe is a diagnostic of its own: it explains why no
+            # further child evidence arrived, and it must not vanish.
+            note_pipe_failure(self, error)
 
     def finish(self) -> None:
         # Worker code spawns no children. Keep even unexpected pipe ownership

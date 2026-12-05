@@ -1,0 +1,18 @@
+{
+  "schema": "s6-spec-manifest/1",
+  "spec_version": "2.0.0",
+  "canonical_source": "company-wiki/tools/anti_trick_gate_spec",
+  "files": {
+    "__init__.py": "bbcf1d09bc2d205c6a623b39bb35b19bd65af6abae52804a61baa68b34755712",
+    "__main__.py": "fdfe0f38c9fbf71f5d9148b20a9f3b8c213cc28d1e0d435711c4e968ec3615b7",
+    "aliases.py": "0156240e90fae3504167f93436c2493d0661010568a77a7067302b87360ab3d0",
+    "ci_contract.py": "542ddd464a8aff4d8092219f102b2e98336f3ee9dd62f6fe15a5e308a58229f3",
+    "compliance_redaction.py": "53eba0fed974ee918de2feef28bf2f4ddd54ac1624822be0d84dc97f23d63c3d",
+    "compliance_rollover.py": "09fd766cf4502b6229db1177aa631c1a31eb19c3a80cb00e7b21c7c99aa63606",
+    "evidence.py": "76ba0cc286970c1807e833bbc81676b3120c4448752594d318d2691ee52c9c15",
+    "fixtures.py": "87ef9b754905ab019ba88c9b95ca3d37062fd69a83846bb00802936b8bcca4b2",
+    "pytest_probe.py": "db360cb2ee2d4e5a4bd7672d257b2d0e0841bfbabb6488330cc8072200f24bef",
+    "runtime_gate_evidence.py": "0388e18dccbe5a579605800f444b6aa6a30ab7b8f154610c7b7c0377eabd68d7",
+    "static_scan.py": "6df50b361f651e8e1cbcc91f6fb9a08143ae89ab7f59abedea9610b93182386b"
+  }
+}

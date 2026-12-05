@@ -26,7 +26,11 @@ from .runtime_scope import (
 )
 
 _ROTATION_BYTES = 2 * 1024 * 1024
-_LOCK_SECONDS = 1.0
+# A sibling writer holds the lock through its fsync and rename, and a writer
+# that gives up here drops the record. The wait therefore outlasts a loaded
+# machine's transaction (the reviewed floor is two seconds) instead of timing
+# out on it.
+_LOCK_SECONDS = 10.0
 FailureReporter = Callable[[str, BaseException], None]
 
 

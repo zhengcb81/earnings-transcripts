@@ -105,6 +105,15 @@ def _holder_report(path: Path) -> str:
     return info
 
 
+def note_release_failure(owner: "SingleInstanceLock", error: BaseException) -> None:
+    """A refused best-effort unlock is recorded on the lock, never raised.
+
+    ``release`` runs from a finalizer, so it must not raise and must not write
+    to a channel the caller may be using as a machine protocol.
+    """
+    owner.release_failure = type(error).__name__
+
+
 class SingleInstanceLock:
     """跨进程互斥锁。用法：acquire() 返回 (True, "") 才可继续。"""
 
@@ -118,6 +127,7 @@ class SingleInstanceLock:
         self.path = Path(path)
         self.wait_seconds = max(0.0, float(wait_seconds))
         self.poll_seconds = max(0.001, float(poll_seconds))
+        self.release_failure: str | None = None
         self._fh: Any = None
 
     def acquire(self) -> tuple[bool, str]:
@@ -168,16 +178,16 @@ class SingleInstanceLock:
             self._fh.seek(_LOCK_BYTES)
             self._fh.truncate()          # 清掉持有者信息，避免误导
             self._fh.flush()
-        except (OSError, IOError):
-            pass
+        except (OSError, IOError) as error:
+            note_release_failure(self, error)
         try:
             self._fh.seek(0)
             if msvcrt is not None:
                 msvcrt.locking(self._fh.fileno(), msvcrt.LK_UNLCK, 1)
             elif fcntl is not None:
                 fcntl.flock(self._fh, fcntl.LOCK_UN)
-        except (OSError, IOError):
-            pass
+        except (OSError, IOError) as error:
+            note_release_failure(self, error)
         finally:
             self._fh.close()
             self._fh = None

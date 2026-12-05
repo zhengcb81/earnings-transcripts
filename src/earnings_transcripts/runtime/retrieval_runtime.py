@@ -144,6 +144,8 @@ def _child_diagnostics(
     }
     if stderr.diagnostic_write_error is not None:
         diagnostics["worker_diagnostic_write_error"] = stderr.diagnostic_write_error
+    if stderr.pipe_failure is not None:
+        diagnostics["worker_pipe_failure"] = stderr.pipe_failure
     return diagnostics
 
 

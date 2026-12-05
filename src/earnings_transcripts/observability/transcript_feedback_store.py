@@ -207,8 +207,10 @@ class FeedbackRecorder:
         try:
             if time.time() - path.stat().st_mtime > IDENTITY_LOCK_STALE_SECONDS:
                 path.rmdir()
-        except OSError:
-            pass
+        except OSError as error:
+            record_local_failure("identity_lock_reap_failed", {
+                "failure": type(error).__name__,
+            })
 
     @staticmethod
     def _release_identity_lock(lock: Path | None) -> None:
@@ -216,8 +218,10 @@ class FeedbackRecorder:
             return
         try:
             lock.rmdir()
-        except OSError:
-            pass
+        except OSError as error:
+            record_local_failure("identity_lock_release_failed", {
+                "failure": type(error).__name__,
+            })
 
     def _drain_pending(self) -> None:
         """Redeliver saved records into the intended sink, read-only reconcile.
@@ -299,8 +303,10 @@ class FeedbackRecorder:
                 for path in (self.pending_path, self._pending_details_path):
                     try:
                         path.unlink()
-                    except OSError:
-                        pass
+                    except OSError as error:
+                        record_local_failure("pending_cleanup_failed", {
+                            "failure": type(error).__name__,
+                        })
         finally:
             self._release_identity_lock(lock)
 
