@@ -15,14 +15,14 @@
     "src/earnings_transcripts/observability/retrieval_diagnostics.py:_NATIVE_FAILURE_PREFIXES": "7474a4a71a27690f742f82e9c31a6798a66d6dff38e8d93f762c3b7026c1e73b",
     "src/earnings_transcripts/observability/retrieval_diagnostics.py:_RELATIONS": "e07a9392d6833996b6e0ba845b1c497dadb6b2f5a80df6b624e5f3381edb2773",
     "src/earnings_transcripts/observability/retrieval_diagnostics.py:_TYPE": "efbfdf9ba1d3e504e108074cd089ef127a65872a4cd089c88c8b0ae489769011",
-    "src/earnings_transcripts/observability/runtime_scope.py:_AUTH": "54e467975aa46547f742aa405f5b1630214f10748fc3e5f60a093b81ca53139b",
+    "src/earnings_transcripts/observability/runtime_scope.py:_AUTH": "cc8143b1f55b423c3456143c74ca23418c318d631bf5fb0f79fcc98618b9d774",
     "src/earnings_transcripts/observability/runtime_scope.py:_CLI_SECRET": "0a8eb88e988c05699c84e986d202199ab4b6fb4fdb44c6cfd14094a97bdfa2fd",
     "src/earnings_transcripts/observability/runtime_scope.py:_COOKIE": "a6edc05e2ffd1d1a49bdcf5f9a61e57e9c79408e6cd56e99ae4d8c493f4a6c8f",
     "src/earnings_transcripts/observability/runtime_scope.py:_CREDENTIAL": "5191932c490ea948c6f6b9ab8c46204b54c7451bfde5c465614d48e735c48a3f",
     "src/earnings_transcripts/observability/runtime_scope.py:_HAS_LOWER": "887a590f6347b36b18fe7a0ae64a7e13b836eefa5d96dc9ba6de16de3f353c45",
     "src/earnings_transcripts/observability/runtime_scope.py:_HAS_UPPER": "5ddc3d2b663da154f83c24f5c3bb6cbe3c3016c7f2ae430c975fa6548a4a4396",
     "src/earnings_transcripts/observability/runtime_scope.py:_PREFIX": "b8e4fc77e4f256940cab6679377aee395c8c7015bbb8b060459bc525eca3be96",
-    "src/earnings_transcripts/observability/runtime_scope.py:_RAW_AUTHORIZATION": "f74c3c362b7719b15ccad61ef8264942ab217b881ababf9bab2f8368b8834c9c",
+    "src/earnings_transcripts/observability/runtime_scope.py:_RAW_AUTHORIZATION": "cc7cc3b80c11c12462dbed451fed94be8e00974cbf2e75d2c651f12fed134eef",
     "src/earnings_transcripts/observability/runtime_scope.py:_SHAPED": "091dbe8b004922670243070d19493802a6992151a00b0fa8f601c6f421512ad7",
     "src/earnings_transcripts/observability/runtime_scope.py:_UNSAFE_PUBLIC_WORD": "ab3992550c8e32f838deb39082ed39bdb2631bf7c11aa663cc39af186e2be1ed",
     "src/earnings_transcripts/observability/runtime_scope.py:_USERINFO": "1cc397463960c3fd96dec8327df794aa74dd8f6c71150354fcce1d40c3cb92fb",
@@ -64,22 +64,27 @@
     "src/earnings_transcripts/storage/legacy_projection_comparison.py:_STRING_TYPES": "fa5a26b4978232403ed044607fa259cbcefb00a1ce4a83dbb1a47a4b929acfad",
     "src/earnings_transcripts/storage/lock.py:_HOLDER_PID_RE": "c4ddd8c4f75db0412f7cc231535e141587e360d821712b0d70e0116861df2ac6",
     "src/earnings_transcripts/storage/transcript_artifact.py:FAILURE_OUTCOMES": "e8b988f8800c7f5332f9063d558a635054781ea788702d4500e7d70934b639b4",
+    "src/earnings_transcripts/storage/transcript_artifact.py:_CLEANUP_FAILURES": "d205f3f7082eaf430dd9dec9bd4180f55b2fde16494c5b9e1f404511b5707a2c",
     "src/earnings_transcripts/storage/transcript_artifact.py:_COMPACT_LABEL_RE": "647808e4976241550b3ae6802ec8b6ab545a64ffacaaabca4eba724e610ebc75",
     "src/earnings_transcripts/storage/transcript_artifact.py:_FISCAL_PERIOD_RE": "b41d8cfc4e96c199b218a154d35ca4d48e4b3a1be0c7bd78247383a7232b874e",
     "src/earnings_transcripts/storage/transcript_artifact.py:_LABEL_RE": "9a5b7c8d5ff9ed9c9d1f6f2485f3e97141e4b522e1796947ef55ee811e43b633",
     "src/earnings_transcripts/storage/transcript_artifact.py:_SHA256_RE": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a"
   },
-  "findings": [
-    {
-      "count": 1,
-      "path": "src/earnings_transcripts/observability/retrieval_diagnostics.py",
-      "rule": "AT-05",
-      "signal": "shared-context-variable:_capture"
-    }
-  ],
-  "schema": "s6-static-baseline/1",
+  "cycle_metrics": {
+    "cycle_edge_count": 0,
+    "cycle_node_count": 0,
+    "scc_count": 0
+  },
+  "findings": [],
+  "internal_import_edges": 238,
+  "schema": "s6-static-baseline/2",
   "source_files": [
     "eval_translation.py",
+    "feedback_control.py",
+    "make_interleaved.py",
+    "reader.py",
+    "retrieval_worker.py",
+    "scraper.py",
     "src/__init__.py",
     "src/earnings_transcripts/__init__.py",
     "src/earnings_transcripts/cli/__init__.py",
@@ -144,6 +149,10 @@
     "src/earnings_transcripts/storage/reader_data.py",
     "src/earnings_transcripts/storage/transcript_artifact.py",
     "tools/feedback_issue_cards.py",
-    "tools/feedback_owner.py"
-  ]
+    "tools/feedback_owner.py",
+    "transcript_audit.py",
+    "transcript_tool.py",
+    "translate.py"
+  ],
+  "spec_version": "2.0.0"
 }
