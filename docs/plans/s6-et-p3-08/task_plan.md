@@ -6,15 +6,13 @@
 
 本卡已并入 [ET 主线 `138c394`](https://github.com/zhengcb81/earnings-transcripts/commit/138c394d576fc2c52576fcd0a79a752aad2ea4ea)，与正式受测树完全相同。此卡的发布与验收记录以该本仓复核为准。
 
-## 2026-12-04 · 模块定向检查与发布批次
+## 2026-12-05 · 本仓验证与发布入口（SSOT 精简版）
 
-执行[S6 总控规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)，以 G8 耗时复盘后的批次方式安排本仓验证。
+> **全局规则单一事实源（SSOT）**：整仓一卡（1 仓 1 PR）、分级独审（纯 `REMOVE` 免独审 / 单仓 `RELAX` 最多 1 轮 P0/P1 独审）、免切旧版录 RED、废弃审批一刀切（死守落盘历史数据）、PR 即回执（免四件套与事后文档 PR）、开发快检 + 合并前 1 次双平台全量及 4 条底线，统一遵循 [S6 总控执行规则（SSOT）](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)。本仓只维护下方特有入口，不再复制粘贴总规。
 
-1. **初次交付验证公开行为。** 保留模块烟测 `tests/test_launch_capability_contract.py`。用已安装 `transcript-tool`、reader HTTP 或 worker 公开入口复验本卡，核对期次、记录键、原语言字节和原件复用。供应商配置变更时检查 `tests/test_et_intent_cli_matrix.py` 的启用与显式关闭，关闭时请求数为零。配置装载与诊断变更时加 `tests/test_s6_entry_logging.py` 的真实缺配置与原异常冷读，核对原运行号、未知费用与零重复派发。公开记录、字节或错误协议变化时验 FF 和 CWP 的直接合同。
-2. **返修按最近一次实际通过的候选比较。** 本轮范围合并实际受测树之间的差异、上一轮失败组和变动的直接公开接缝。用 `python .github/scripts/ci_scope.py test --base <最近已验受测版本>` 定向定位，必要时使用 `--target` 或 PR 中的 `S6-Tests:` 明确补入公开回归。首次走目标线。基线无法可靠对应，或共享输入、依赖、夹具及对端改变时，按实际受影响范围补验。
-3. **收敛后发布一次正式验证。** 共因失败先合并定位和修复，定向通过且完成原大节点独审后冻结实际受测输入。使用 [`ci.yml`](../../../.github/workflows/ci.yml) 的 `workflow_dispatch`，指向实际候选 ref。 专用发布 ref 只放冻结候选，常规提交留在工作分支。保留 Python 3.12 的 Windows 和 Ubuntu 完整离线分片、已安装入口与执行汇总。定向与全量使用一致的运行时、UTF-8 进程边界和夹具。 运行中断或工具未返回确认时先查同一候选原运行号。确需新候选时，先合批定向处理实际失败，再核独审和触发。
-4. **让一份成功回执覆盖重复检查。** 用已有本仓回执，引用运行链接、实际受测树、执行范围和平台，并核对源码、测试与夹具、依赖或锁、工作流和工具链、对端版本。若 PR 实际检出合成树，以实测树和等价输入比照，单独的 PR head SHA 或测试计数不足以证明覆盖。可信本仓回执可以来自不同触发方式。已覆盖的普通用例及输入不变的合并直接引用，只有实际独有或缺少证据的检查才补跑。失败、取消及未运行项记录故障或缺口。
-5. **按现状操作和记录。** 当前普通 PR 自动选择仍以 PR 目标线为起点，使用上文的命令或明确用例做返修定向。当前正式回执查询限同工作流、同发布 ref 的成功 `workflow_dispatch`。 跨事件的正式与普通回执自动复用仍待 CI 接线，现阶段在发布记录中引用已核对的成功证据。纯 PWF 变更核对文档差异、链接和现有轻量 CI。正常发布仍保留原件、费用和安装验收。
+- **开发快检与定向**：`python .github/scripts/ci_scope.py test --base <最近已验基线>`（默认 smoke：`tests/test_launch_capability_contract.py`；供应商配置跑 `tests/test_et_intent_cli_matrix.py`，诊断冷读跑 `tests/test_s6_entry_logging.py`；PR 补测用 `S6-Tests:`）。
+- **核心公开入口与接缝**：已安装 `transcript-tool`、reader HTTP 与 worker（期次、记录键、原语言字节、原件复用与零重复派发）；公开协议变动测 FF 与 CWP。
+- **合并前双平台全量（1 次）**：[`ci.yml`](../../../.github/workflows/ci.yml) `workflow_dispatch`（Python 3.12 Windows + Ubuntu 离线分片与安装入口；同输入成功回执跨事件复用）。
 
 ## CWP-G08 配套的 ET 多记录已发布
 
