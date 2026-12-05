@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import builtins
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -31,11 +30,6 @@ _TYPE = re.compile(r"[A-Za-z_][A-Za-z_0-9]{0,127}")
 _FILE = re.compile(r"(?:[A-Za-z_0-9][A-Za-z_0-9.-]{0,127}|<frozen [A-Za-z_][A-Za-z_0-9.]{0,118}>)")
 _FUNCTION = re.compile(r"(?:[A-Za-z_][A-Za-z_0-9]{0,127}|<[a-z]+>)")
 _RELATIONS = {"raised", "cause", "context", "cleanup"}
-_BUILTIN_ERRORS = {
-    name.encode("ascii"): name
-    for name, value in vars(builtins).items()
-    if isinstance(value, type) and issubclass(value, BaseException)
-}
 _DIAGNOSTIC_WRITE_PREFIX = b"ET worker diagnostic write failed: "
 _TYPED_WORKER_PREFIX = b"ET worker exception fact: "
 _TRACEBACK_HEADER = b"Traceback (most recent call last):"
@@ -47,6 +41,17 @@ _capture: ContextVar[list[ExceptionFact] | None] = ContextVar(
 
 def _matches(pattern: re.Pattern, value: object) -> bool:
     return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def _exception_label(field: bytes) -> str | None:
+    """Keep the reported class of a raised exception, third-party ones included.
+
+    The worker envelope is the only channel that survives a failed diagnostic
+    write, so a custom or third-party class name must be carried through
+    instead of collapsing to ``None`` whenever it is not a builtin.
+    """
+    name = field.decode("ascii", "ignore").strip().rsplit(".", 1)[-1]
+    return name if _matches(_TYPE, name) else None
 
 
 def safe_exception_types(value: object) -> list[str]:
@@ -136,7 +141,7 @@ class WorkerStderr:
                     if not continuation:
                         line = chunk.rstrip(b"\r\n")
                         if line.startswith(_DIAGNOSTIC_WRITE_PREFIX):
-                            self.diagnostic_write_error = _BUILTIN_ERRORS.get(
+                            self.diagnostic_write_error = _exception_label(
                                 line.removeprefix(_DIAGNOSTIC_WRITE_PREFIX)
                             )
                         elif line.startswith(_TYPED_WORKER_PREFIX):
@@ -150,7 +155,7 @@ class WorkerStderr:
                         elif line == _TRACEBACK_HEADER:
                             in_traceback = True
                         elif in_traceback and not line.startswith((b" ", b"\t")):
-                            label = _BUILTIN_ERRORS.get(line.partition(b":")[0])
+                            label = _exception_label(line.partition(b":")[0])
                             if label is not None:
                                 self.type_hint = label
                                 in_traceback = False

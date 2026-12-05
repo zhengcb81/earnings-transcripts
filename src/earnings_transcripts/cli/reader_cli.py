@@ -16,9 +16,16 @@ from urllib.parse import urlparse
 
 from ..storage.config import load_config
 from ..storage.reader_data import read_local_catalog
-from ..observability.runtime_logging import DiagnosticArgumentParser, EntryDiagnostics
+from ..observability.runtime_logging import (
+    DiagnosticArgumentParser, EntryDiagnostics, append_failure, state_root,
+    warn_optional_failure,
+)
 from ..observability.transcript_feedback import observed_entry, report_entry_failure
 
+
+def _report_http_log_failure(kind: str, error: BaseException) -> None:
+    """A failed access-log write is warned once, never silently dropped."""
+    warn_optional_failure(kind, type(error).__name__)
 
 
 class ReaderHandler(BaseHTTPRequestHandler):
@@ -80,7 +87,27 @@ class ReaderHandler(BaseHTTPRequestHandler):
             ),
         )
     def log_message(self, format, *args):
-        pass  # Suppress HTTP logs
+        """Keep each access line in the owner's rotating access channel.
+
+        The base handler would write it straight to stderr, and discarding it
+        (the previous behaviour) erased the only trace of a request that
+        failed.  Access lines are their own channel: they must never be read
+        as a runtime failure of this entry.
+        """
+        self._log_http_request(format % args)
+
+    def _log_http_request(self, line):
+        root = state_root()
+        if root is None:
+            _report_http_log_failure("et_log_root_unavailable",
+                                     OSError("no resolved ET state root"))
+            return
+        facts = {"event": "http_request", "route": getattr(self, "_route", None), "line": line}
+        runtime = getattr(getattr(self, "server", None), "runtime", None)
+        if runtime is not None:
+            facts["run_id"], facts["attempt_id"] = runtime.identity
+        append_failure(root / "logs" / "reader_access.log", facts,
+                       report=_report_http_log_failure)
 
 
 class ReaderServer(HTTPServer):

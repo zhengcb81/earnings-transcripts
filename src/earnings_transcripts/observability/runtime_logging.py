@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import json
 import logging
 from logging.handlers import RotatingFileHandler
+import os
 from pathlib import Path
 import sys
 from time import monotonic, sleep
@@ -147,6 +148,9 @@ class _OwnerFileHandler(RotatingFileHandler):
         if self.stream is not None:
             self.stream.close()
             self.stream = None
+        if self.backupCount > 2:
+            self._shift_archives()
+            return
         oldest, pending, newest, active = log_segments(Path(self.baseFilename))
         try:
             # Recover a prior interruption before beginning another rollover.
@@ -169,17 +173,72 @@ class _OwnerFileHandler(RotatingFileHandler):
             if self.report is not None:
                 self.report("et_log_rotation_deferred", error)
 
+    def _shift_archives(self) -> None:
+        """Retain every archive a long-running writer is configured to keep.
+
+        The default ET policy keeps the two reviewed segments; a caller that
+        asks for more retention needs each older segment moved one step down,
+        oldest first, so no retained record is overwritten mid-shift.
+        """
+        active = Path(self.baseFilename)
+        try:
+            for index in range(self.backupCount, 0, -1):
+                source = active.with_name(f"{active.name}.{index}")
+                if index == self.backupCount:
+                    if source.exists():
+                        source.unlink()
+                elif source.exists():
+                    source.replace(active.with_name(f"{active.name}.{index + 1}"))
+            if active.exists():
+                active.replace(active.with_name(active.name + ".1"))
+        except OSError as error:
+            if self.report is not None:
+                self.report("et_log_rotation_deferred", error)
+
+    def _open(self):
+        """Never glue the next record onto an interrupted fragment."""
+        if getattr(self, "_tail_checked", False):
+            return super()._open()
+        self._tail_checked = True
+        base = Path(self.baseFilename)
+        try:
+            if base.is_file() and base.stat().st_size:
+                with base.open("rb") as existing:
+                    existing.seek(-1, os.SEEK_END)
+                    unterminated = existing.read(1) != b"\n"
+                if unterminated:
+                    with base.open("ab") as repair:
+                        repair.write(b"\n")
+                        repair.flush()
+                        os.fsync(repair.fileno())
+        except OSError as error:
+            if self.report is not None:
+                self.report("et_log_recovery_failed", error)
+        return super()._open()
+
     def emit(self, record: logging.LogRecord) -> None:
         try:
             with _write_lock(Path(self.baseFilename)):
                 try:
                     super().emit(record)
+                    self._sync()
                 finally:
                     # An open stream would prevent a sibling Windows writer
                     # from renaming this file after taking the same lock.
                     self.close()
         except (OSError, RuntimeError, TypeError, ValueError):
             self.handleError(record)
+
+    def _sync(self) -> None:
+        """Make one record durable before the shared lock is released."""
+        stream = self.stream
+        if stream is None:
+            return
+        try:
+            os.fsync(stream.fileno())
+        except (OSError, ValueError) as error:
+            if self.report is not None:
+                self.report("et_log_sync_failed", error)
 
     def handleError(self, record: logging.LogRecord) -> None:
         error = sys.exc_info()[1]
@@ -189,12 +248,13 @@ class _OwnerFileHandler(RotatingFileHandler):
 
 
 def rotating_file_handler(
-    path: Path, *, report: FailureReporter | None,
+    path: Path, *, report: FailureReporter | None, max_bytes: int = _ROTATION_BYTES,
+    backup_count: int = 2,
 ) -> _OwnerFileHandler:
     path = storage_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     handler = _OwnerFileHandler(
-        path, maxBytes=_ROTATION_BYTES, backupCount=2, encoding="utf-8",
+        path, maxBytes=max_bytes, backupCount=backup_count, encoding="utf-8",
         delay=True, errors="backslashreplace",
     )
     handler.report = report

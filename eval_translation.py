@@ -11,8 +11,11 @@ Usage:
 
 import json
 import re
-from src.earnings_transcripts.observability.runtime_logging import record_local_failure
+from src.earnings_transcripts.observability.runtime_logging import (
+    EntryDiagnostics, record_local_failure,
+)
 from src.earnings_transcripts.observability.retrieval_diagnostics import exception_trace
+from src.earnings_transcripts.observability.transcript_feedback import observed_entry
 import time
 import argparse
 from pathlib import Path
@@ -237,9 +240,15 @@ def run_evaluation(cfg: dict, n_samples: int = 9, judge_name: str = "mimo"):
                 print(f"    数字保留: {auto['number_preservation']:.0%}")
                 print(f"    译文: {zh[:100]}...")
 
-            except Exception as e:
-                print(f" ERROR: {e}")
-                row["translations"][name] = {"error": str(e)}
+            except Exception as error:
+                # A provider URL or header may ride in the message text, so
+                # only the class name reaches the console; the trace is logged.
+                record_local_failure("translation_evaluation_failure", {
+                    "stage": "translate", "backend": name,
+                    "exception_trace": exception_trace(error),
+                })
+                print(f" ERROR: {type(error).__name__}")
+                row["translations"][name] = {"error": type(error).__name__}
 
         results.append(row)
 
@@ -377,16 +386,19 @@ def generate_report(results: list, translators: dict) -> str:
     return "\n".join(lines)
 
 
-def main():
+@observed_entry("translation_eval_cli")
+def main(argv=None, *, runtime: EntryDiagnostics):
     parser = argparse.ArgumentParser(description="翻译质量评测")
     parser.add_argument("--samples", type=int, default=9, help="评测样本数")
     parser.add_argument("--judge", default="mimo", choices=["mimo", "minimax", "deepseek"],
                         help="裁判模型")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     cfg = load_config()
+    runtime.begin("translation-evaluation")
     run_evaluation(cfg, n_samples=args.samples, judge_name=args.judge)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

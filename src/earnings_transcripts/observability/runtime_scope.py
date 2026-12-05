@@ -18,22 +18,68 @@ FEEDBACK_DISABLED_ENV = "RESEARCH_FEEDBACK_DISABLED"
 FEEDBACK_STATE_ROOT_ENV = "RESEARCH_FEEDBACK_STATE_ROOT"
 
 _UNSAFE_PUBLIC_WORD = re.compile(r"[\s/?#&=\\]")
+# A scheme is followed by its credential, and a credential wraps either by a
+# real newline or by the repr of that newline: an upstream header copied
+# through ``repr()`` still names a live secret.
+_AUTH_SCHEMES = "bearer|basic|token|digest|negotiate|ntlm|apikey|api-key"
+_FOLD = r"(?:[ \t\r\n]|\\[rnt])+"
+_TOKEN = r"[^\s,;\"'<>]{8,}"
+# An upstream header may wrap onto further lines; every continuation belongs
+# to the value being redacted, while the next unindented line does not.
+_CONTINUATION = r"(?:[ \t]*\r?\n[ \t]+[^\r\n]*)*"
 _AUTH = re.compile(
-    r"(?i)\b(bearer|basic)(?:[ \t]+|\r?\n[ \t]+)(?:\r?\n[ \t]+)*"
-    r"[^\s,;\"'<>]+(?:[ \t]*\r?\n[ \t]+[^\r\n]*)*"
+    r"(?i)\b(?P<scheme>%s)\b(?P<fold>%s)(?P<secret>%s)(?P<tail>%s)"
+    % (_AUTH_SCHEMES, _FOLD, _TOKEN, _CONTINUATION)
+)
+_RAW_AUTHORIZATION = re.compile(
+    r"(?i)(?P<head>\bauthorization[\"']?[ \t]*:[ \t]*)"
+    r"(?!(?:%s)\b)(?P<secret>%s)(?P<tail>%s)" % (_AUTH_SCHEMES, _TOKEN, _CONTINUATION)
 )
 _COOKIE = re.compile(r"(?im)(\b(?:set-cookie|cookie)[\"']?\s*:\s*)[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*")
-_USERINFO = re.compile(r"(?i)(https?://)[^/@\s\"'<>]+@")
+_USERINFO = re.compile(r"(?i)(\b[a-z][a-z0-9+.\-]*://)([^/@\s\"'<>]+)@")
 _CREDENTIAL = re.compile(
     r"(?i)(\b(?:[\w-]*[-_])?(?:api[-_]?key|token|password|secret|credential)\b[\"']?\s*[:=]\s*)"
     r"(?:\"[^\"]*\"|'[^']*'|[^\s&,;<>]+)"
 )
 _CLI_SECRET = re.compile(r"(?i)(--(?:[\w-]*[-_])?(?:api[-_]?key|token|password|secret|credential)\b[\s=]+)[^\s,<>]+")
-_PREFIX = re.compile(r"(?<![\w])(?:sk-|tvly-|ghp_|AIza)[A-Za-z0-9_-]{8,}")
+_PREFIX = re.compile(r"(?<![\w])(?:sk-|tvly-|gh[pousr]_|AIza)[A-Za-z0-9_-]{8,}")
+
+# Characters that make a run of text credential-shaped rather than prose.
+_SHAPED = frozenset("_-+=/.:~@$%")
+_HAS_LOWER = re.compile(r"[a-z]")
+_HAS_UPPER = re.compile(r"[A-Z]")
+
+
+def _credential_shaped(token: str) -> bool:
+    """Tell a secret apart from an ordinary word that follows a scheme name.
+
+    ``Basic earnings per share`` is prose and must survive; a base64, hex or
+    snake-case token never is.
+    """
+    if len(token) < 8:
+        return False
+    if any(character.isdigit() for character in token):
+        return True
+    if any(character in _SHAPED for character in token):
+        return True
+    return _HAS_LOWER.search(token) is not None and _HAS_UPPER.search(token) is not None
+
+
+def _redact_auth(match: re.Match[str]) -> str:
+    if not _credential_shaped(match.group("secret")):
+        return match.group(0)
+    return f"{match.group('scheme')}{match.group('fold')}[REDACTED]"
+
+
+def _redact_raw_authorization(match: re.Match[str]) -> str:
+    if not _credential_shaped(match.group("secret")):
+        return match.group(0)
+    return f"{match.group('head')}[REDACTED]"
 
 
 def redact_text(value: str) -> str:
-    value = _AUTH.sub(r"\1 [REDACTED]", value)
+    value = _AUTH.sub(_redact_auth, value)
+    value = _RAW_AUTHORIZATION.sub(_redact_raw_authorization, value)
     value = _COOKIE.sub(r"\1[REDACTED]", value)
     value = _USERINFO.sub(r"\1[REDACTED]@", value)
     value = _CREDENTIAL.sub(r"\1[REDACTED]", value)
