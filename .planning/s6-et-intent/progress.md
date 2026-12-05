@@ -47,18 +47,20 @@
 | `python -B tests/generate_transcript_goldens.py --write` | 10 goldens written |
 | `C:/Temp/s6a/g8-matrix/measure.py` × 旧 `C:/Temp/s6a/etg8` 与新工区 | 旧/新对照表（见 `findings.md`） |
 
-## 余项
+## 余项（2026-12-05 全部闭环）
 
-1. 全量 `python -m pytest -q tests/` 正在最终提交 `c49c8fb` 上复跑
-   （结果将记录在 `C:/Temp/s6a/g8-matrix/suite_final.log`；此前两次全量运行都在改动中途启动，不作证据）。
-2. **独立 agent 复核未完成**：2026-12-03 启动的独审 agent 因 Token Plan 用量上限立即失败
-   （错误 2056），未产生任何复核结论。作者已在冻结复核工区
-   `C:/Temp/s6a/g8-et-intent-review`（`c49c8fb` 的独立 worktree）做了冷复验（见下表），
-   但按卡片要求，**另一独立 agent 从 CLI 复核代码、路由与未覆盖入口**仍欠一次，
-   待配额恢复后由 ROOT 或下一会话补做。
+1. ~~全量用例最终复跑~~ ✓ 已完成：最终代码上 **966 passed / 1 failed**（唯一失败为批次硬截止
+   负载敏感用例，单独复跑 9.6s 通过）；日志 `C:/Temp/s6a/g8-matrix/suite_final3.log`。
+2. ~~独立 agent 复核~~ ✓ 已完成（2026-12-05）：前两次启动分别死于 Token Plan 配额（错误 2056）
+   与 ZCode 运行时崩溃，第三次成功。**无 blocker / 无 major / 无 minor**；
+   ET-G01（无残留产出、旧调用方经真实 worker 子进程走通）、ET-G02（唯一解析处、
+   优先级 switch > env > pin > config > default 经执行证明、四处同源）全部验证正确；
+   路由矩阵 26+30 项全过、must-NOT-change 不变量全保持、抽测套件 25+48+194+83+80+2 全绿、
+   `quality.source_checks` 严格 ratchet 通过。全文 [review.md](review.md)。
 3. `src/earnings_transcripts/observability/transcript_feedback_contract.py` 仍保留历史词
-   `not_authorized`（解释旧记录用），待总控决定是否按零残留口径清理。
-4. 推送普通 PR 至 `main`，把 PR、独审记录与 FF 离线请求样例交给 ROOT。
+   `not_authorized`（解释旧记录用）——按卡片口径属有意保留，留总控决定是否按零残留口径继续清理。
+4. ~~推送 PR、独审记录与 FF 样例交 ROOT~~ ✓ PR #9 已合并；本 PR 归档独审记录；
+   FF 样例已在 main。
 
 ## 冷复验（冻结工区 `C:/Temp/s6a/g8-et-intent-review` @ `c49c8fb`，作者执行）
 
@@ -108,10 +110,22 @@
 | 分别核对采用的 provider、实际请求数、重复读取、失败原因 | ✓ | 矩阵每场景记录 provider/requests/body_requests/original_unchanged/error_code |
 | 旧版失败与新结果同一对照 | ✓ | `findings.md` 旧/新对照表；`g8-matrix/{old,new}.json`（socket 阻断下实测） |
 | 运行 e2e、cost_capability、改动所及协议用例 | ✓ | 多轮通过记录见下 |
-| **另一独立 agent 从 CLI 复核，修完发现后复验** | **✗ 未完成** | 首次启动因 Token Plan 配额失败（错误 2056）；作者冷复验已做但**不能替代**；见余项 |
-| S6 PWF 记分支、源码 SHA、命令、结果、余项 | ✓（最终 SHA 于本轮提交后补记） | `.planning/s6-et-intent/` |
-| 推送普通 PR 至 `main` | ⚠ 分支已推 origin；PR 对象未建（无 gh CLI） | PR URL 见下 |
-| PR、独审记录、FF 样例交 ROOT | ⚠ 待 PR 与独审补齐 | — |
+| **另一独立 agent 从 CLI 复核，修完发现后复验** | ✓ **完成（2026-12-05）**：无 blocker / 无 major / 无 minor，两项均经执行验证正确；全文见 [review.md](review.md)，探测脚本在 `C:/Temp/s6a/g8-review-scratch/rp1..rp3.py`。前两次启动分别死于 Token Plan 配额（错误 2056）与 ZCode 运行时崩溃，第三次成功。 |
+| S6 PWF 记分支、源码 SHA、命令、结果、余项 | ✓ 本文件 + findings.md；SHA 见「推送与安全门记录」 |
+| 推送普通 PR 至 `main` | ✓ **PR #9 已合并**（merge `138c394`；分支 `codex/s6-g8-et-intent`，`c49c8fb`→`5176ae5`） |
+| PR、独审记录、FF 样例交 ROOT | ✓ PR 已合并；FF 样例 `tests/fixtures/et_intent/` 已随合并进 main；独审记录即本目录 `review.md`（本 PR 归档） |
+
+### 合并后的最终状态（2026-12-05 补记）
+
+- PR #9 合并后，并行会话将 sweep 卡（PR #13）合入 main 并在分支线追加 `605604a`。
+  已在合并后的 origin/main 上逐项验证本卡八个合同要点全部存活：
+  请求门禁删除（ET-G03 进一步泛化为扩展字段一律容忍）、免费源默认开、
+  `provider_settings_from_sources` 唯一解析处与 `base is None` 优先级、
+  `runtime_scope` 无旧字段投影、`not_authorized` 仅剩历史词表、
+  两 CLI 的 `--no-motley-fool` 与零请求额度具名化、worker 信封已知键必需 + 未知键忽略。
+  交付物（PWF、`tests/fixtures/et_intent/`、两个新测试文件）均已在 main。
+- 独审在冻结工区 `C:/Temp/s6a/g8-review2`（`5176ae5`，即本卡的交付版）上完成；
+  其结论与合并后 main 的核对一致。原始工区 `C:/Temp/s6a/g8-et-intent` 已被外部清理，无未提交内容。
 
 ### 本轮核对发现并已修复的遗漏
 
