@@ -11,13 +11,15 @@ import logging
 import sys
 from pathlib import Path
 
+from ..storage.cache import JsonCache, atomic_write_text
+from ..storage.lock import ScopedLocks
 from ..storage.common import (
     load_config, get_path, setup_logging,
-    FileNaming, JsonCache,
+    FileNaming,
     split_paragraphs,
     parse_transcript_header, extract_body,
     TranslatorFactory, translate_paragraphs,
-    build_bilingual_data, SingleInstanceLock,
+    build_bilingual_data,
 )
 
 from ..observability.runtime_logging import DiagnosticArgumentParser, EntryDiagnostics
@@ -26,6 +28,25 @@ from ..runtime.transcript_interleaving import make_interleaved
 from ..observability.transcript_feedback import observed_entry, report_entry_failure
 
 log = logging.getLogger(__name__)
+
+#: ET-G06: a same-ticker conflict waits this long before it gives up; another
+#: ticker's translation never waits on this one.
+TARGET_LOCK_WAIT_SECONDS = 5.0
+
+
+def _save_cache(locks: ScopedLocks, cache: JsonCache, cache_path: Path) -> None:
+    """Persist the translation cache under its own target lock.
+
+    ET-G06: ``.translate_cache.json`` is one shared file, so it is its own lock
+    target. ``JsonCache.save`` already merges the entries a concurrent run
+    wrote and replaces the file atomically, so the lock is the short courtesy
+    that keeps two writers from interleaving at all — and a busy lock is
+    reported instead of being ignored.
+    """
+    with locks.hold("translate-cache") as (locked, holder):
+        if not locked:
+            log.warning("translate cache written without the cache lock: %s", holder)
+        cache.save()
 
 
 # ── Main translate function ──
@@ -47,7 +68,7 @@ def translate_transcript(
     # Build and save bilingual JSON
     bilingual_data = build_bilingual_data(header_meta, paragraphs, translated, backend.name)
     out_path = fn.english_to_bilingual(filepath)
-    out_path.write_text(json.dumps(bilingual_data, ensure_ascii=False, indent=1), encoding="utf-8")
+    atomic_write_text(out_path, json.dumps(bilingual_data, ensure_ascii=False, indent=1))
     log.info(f"  Saved: {out_path.name} ({len(bilingual_data['pairs'])} pairs)")
 
     # Generate interleaved txt
@@ -77,19 +98,11 @@ def main(argv=None, *, runtime: EntryDiagnostics):
     root = state_root()
     setup_logging(cfg, str(root / "logs" / "translation.log") if root is not None else None, runtime=runtime)
 
-    # 单实例锁：与 scraper 共用同一把锁，避免并发写同一批文件
+    # ET-G06: 每个 ticker 一把目标锁，翻译缓存是另一个具体目标文件。
+    # 别的 ticker 正在翻译时不等待也不覆盖；同一 ticker 重叠才互斥。
     runtime.stage = "batch-lock"
     lock_file = get_path(cfg, "lock_file")
-    ok, holder = SingleInstanceLock(lock_file).acquire()
-    if not ok:
-        msg = (
-            f"已有 scraper/translate 实例在运行：{holder}\n"
-            f"并发运行会互相覆盖文件、重复消耗翻译额度。\n"
-            f"确认没有其它实例后删除锁文件重试：{lock_file}"
-        )
-        log.error(msg)
-        print(f"\n{msg}\n", file=sys.stderr)
-        sys.exit(2)
+    locks = ScopedLocks(lock_file, wait_seconds=TARGET_LOCK_WAIT_SECONDS)
 
     # Cache
     runtime.stage = "cache-open"
@@ -114,28 +127,46 @@ def main(argv=None, *, runtime: EntryDiagnostics):
 
     total = 0
     skipped = 0
-    for ticker in companies:
-        files = fn.find_english_files(ticker)
-        log.info(f"\n{'─'*50}")
-        log.info(f"{ticker}: {len(files)} file(s)")
-        log.info(f"{'─'*50}")
-
-        for f in files:
-            if not args.force and fn.english_to_bilingual(f).exists():
-                log.info(f"  Skip (already translated): {f.name}")
-                skipped += 1
+    contended: list[str] = []
+    try:
+        for ticker in companies:
+            scope = ("translate", ticker)
+            acquired, holder = locks.acquire(*scope)
+            if not acquired:
+                msg = f"{ticker}: 该目标正被另一个 translate 实例写入：{holder}"
+                log.error(msg)
+                print(f"error: target_lock_held: {msg}", file=sys.stderr)
+                contended.append(ticker)
                 continue
-            log.info(f"  {f.name}")
-            runtime.stage = "document-translation"
-            result = translate_transcript(cfg, fn, f, cache, backend, runtime=runtime)
-            if result:
-                total += 1
-            cache.save()
+            try:
+                files = fn.find_english_files(ticker)
+                log.info(f"\n{'─'*50}")
+                log.info(f"{ticker}: {len(files)} file(s)")
+                log.info(f"{'─'*50}")
 
-    cache.save()
+                for f in files:
+                    if not args.force and fn.english_to_bilingual(f).exists():
+                        log.info(f"  Skip (already translated): {f.name}")
+                        skipped += 1
+                        continue
+                    log.info(f"  {f.name}")
+                    runtime.stage = "document-translation"
+                    result = translate_transcript(cfg, fn, f, cache, backend, runtime=runtime)
+                    if result:
+                        total += 1
+                    _save_cache(locks, cache, cache_path)
+            finally:
+                locks.release(*scope)
+
+        _save_cache(locks, cache, cache_path)
+    finally:
+        locks.release_all()
     print(f"\n{'='*50}")
     print(f"翻译完成: 新译 {total} 个, 跳过 {skipped} 个（已有译文）, {len(cache)} 条缓存")
     print(f"{'='*50}")
+    if contended:
+        print(f"error: 以下目标被其它实例占用，未处理：{', '.join(contended)}", file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":

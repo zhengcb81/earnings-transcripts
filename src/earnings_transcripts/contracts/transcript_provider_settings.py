@@ -23,6 +23,11 @@ from typing import Any, Mapping
 
 EXCHANGES = ("nasdaq", "nyse")
 
+#: ET-G03: an open dimension. FMP's request carries no exchange and it serves
+#: listings far beyond the free source's own US pages, so its descriptor states
+#: an open reach instead of a closed whitelist that would refuse real tickers.
+OPEN_DIMENSION = "*"
+
 #: The public, key-free source. It needs no credential and no paid plan.
 FREE_PROVIDER = "motley_fool"
 
@@ -147,6 +152,19 @@ def provider_operation_capability(
         "fmp": settings.fmp_enabled,
         "motley_fool": settings.motley_fool_enabled,
     }.get(provider, False)
+    # ET-G03: only the free source's own quote pages are limited to the US
+    # exchange names it publishes. The paid source serves every listing its
+    # subscription covers, so its reach is stated as open rather than narrower
+    # than the request the caller may send.
+    if not supported:
+        markets: list[str] = []
+        exchange_names: list[str] = []
+    elif provider == PAID_PROVIDER:
+        markets = [OPEN_DIMENSION]
+        exchange_names = [OPEN_DIMENSION]
+    else:
+        markets = ["US"]
+        exchange_names = ["auto", *EXCHANGES]
     return {
         "provider": provider,
         "operation": operation,
@@ -155,6 +173,6 @@ def provider_operation_capability(
         "incremental_cost_usd": "0" if supported else None,
         "billing_model": "subscription_quota" if provider == "fmp" else "public_http",
         "entitlement": "runtime_unknown",
-        "supported_markets": ["US"] if supported else [],
-        "supported_exchanges": ["auto", *EXCHANGES] if supported else [],
+        "supported_markets": markets,
+        "supported_exchanges": exchange_names,
     }

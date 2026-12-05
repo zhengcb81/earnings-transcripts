@@ -11,18 +11,26 @@ internal callers.
 ET-G01: there is no per-request download gate here any more. The command that
 asks for a transcript is the collection intent; a legacy ``download_authorized``
 field is accepted and ignored.
+
+ET-G03: this is a tolerant reader. The fields the decision needs are a required
+subset of the payload, so a caller may add extension fields, a long request id,
+a fraction-of-a-cent cost ceiling or an as-of date carrying a time without being
+refused. ``exchange`` describes the caller's listing hint, never the provider's
+reach: Motley Fool's own pages only exist for its US exchanges, while FMP is
+never blocked by it.
 """
 
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from .transcript_contracts import FMP_RECORD_KEY_PREFIX, REQUEST_SCHEMA, RESULT_SCHEMA
 from .transcript_provider_settings import (
     EXCHANGES,
+    FREE_PROVIDER,
     ProviderSettings,
     provider_operation_capability,
 )
@@ -49,6 +57,45 @@ class InvalidRequest(Exception):
     """The supplied request does not match the wire contract."""
 
 
+def _requested_as_of(value: Any) -> date:
+    """The cutoff day of an as-of value without narrowing the caller's spelling.
+
+    ET-G03: the leading ISO date decides the day, so ``2026-07-21T09:30:00+08:00``
+    and a compact ``20260721`` are the same explicit cutoff. A value that carries
+    no usable date prefix is still refused.
+    """
+    if not isinstance(value, str):
+        raise InvalidRequest()
+    text = value.strip()
+    if not text:
+        raise InvalidRequest()
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(text[:8], "%Y%m%d").date()
+    except ValueError as exc:
+        raise InvalidRequest() from exc
+
+
+def _cost_ceiling(value: Any) -> Decimal:
+    """Parse an explicit cost ceiling as a decimal, not as a two-decimal string.
+
+    ET-G03: a real per-request fee may have more than two decimals (``0.005``).
+    Only a value that is not a finite, non-negative decimal is refused.
+    """
+    if not isinstance(value, str):
+        raise InvalidRequest()
+    try:
+        ceiling = Decimal(value.strip())
+    except InvalidOperation as exc:
+        raise InvalidRequest() from exc
+    if not ceiling.is_finite() or ceiling < 0:
+        raise InvalidRequest()
+    return ceiling
+
+
 def validate_request(value: Any) -> dict[str, Any]:
     """Normalize a wire request before any credential or provider access."""
     if not isinstance(value, dict):
@@ -65,20 +112,13 @@ def validate_request(value: Any) -> dict[str, Any]:
         "timeout_seconds",
         "max_body_bytes",
     }
-    if not required.issubset(value) or set(value) - required - {
-        "max_cost_usd",
-        "max_response_bytes",
-        "fmp_record_selection",
-        # ET-G01: the per-request download gate is gone. A legacy caller may
-        # still send the field; its value is ignored and never a decision.
-        "download_authorized",
-    }:
+    # ET-G03: the required fields must be present; extra extension fields are
+    # tolerated and simply carried through.
+    if not required.issubset(value):
         raise InvalidRequest()
     if value["schema_version"] != REQUEST_SCHEMA:
         raise InvalidRequest()
     if not isinstance(value["request_id"], str) or not value["request_id"].strip():
-        raise InvalidRequest()
-    if len(value["request_id"]) > 128:
         raise InvalidRequest()
     if not isinstance(value["ticker"], str):
         raise InvalidRequest()
@@ -103,14 +143,7 @@ def validate_request(value: Any) -> dict[str, Any]:
         4,
     ):
         raise InvalidRequest()
-    if not isinstance(value["as_of_date"], str):
-        raise InvalidRequest()
-    try:
-        as_of_date = date.fromisoformat(value["as_of_date"])
-    except ValueError as exc:
-        raise InvalidRequest() from exc
-    if as_of_date.isoformat() != value["as_of_date"]:
-        raise InvalidRequest()
+    as_of_date = _requested_as_of(value["as_of_date"])
     if not isinstance(value["provider"], str) or not value["provider"]:
         raise InvalidRequest()
     if "fmp_record_selection" in value:
@@ -136,12 +169,7 @@ def validate_request(value: Any) -> dict[str, Any]:
     ):
         raise InvalidRequest()
     normalized = dict(value)
-    fee = value.get("max_cost_usd", "0")
-    if not isinstance(fee, str) or not re.fullmatch(
-        r"(?:0|[1-9][0-9]*)(?:\.[0-9]{1,2})?", fee
-    ):
-        raise InvalidRequest()
-    normalized["cost_limit"] = Decimal(fee)
+    normalized["cost_limit"] = _cost_ceiling(value.get("max_cost_usd", "0"))
     normalized["exchange"] = exchange
     normalized["ticker"] = ticker
     normalized["as_of"] = as_of_date
@@ -224,8 +252,13 @@ def check_provider_request(
             if operation == "discover"
             else "candidate_fetch_unavailable",
         )
-    if exchange is not None and exchange not in capability.get(
-        "supported_exchanges", ("auto", *EXCHANGES)
+    # ET-G03: the exchange is the caller's listing hint for the free source's
+    # own pages. It never blocks FMP, whose request carries no exchange at all
+    # and which serves listings the US exchange names do not cover.
+    if (
+        exchange is not None
+        and provider == FREE_PROVIDER
+        and exchange not in capability.get("supported_exchanges", ("auto", *EXCHANGES))
     ):
         return build_result(
             request_id, "unsupported", provider=provider, result_schema=result_schema,

@@ -8,7 +8,7 @@ import sys
 
 from ..storage.config import get_path
 from datetime import date, datetime
-from ..storage.lock import SingleInstanceLock
+from ..storage.lock import ScopedLocks
 from ..storage.naming import FileNaming
 from ..contracts.retrieval_budget import BatchBudget, BatchBudgetExceeded
 from ..observability.retrieval_diagnostics import exception_trace, log_exception_trace
@@ -18,7 +18,6 @@ from .transcript_batch_policy import (
     EXIT_FAILURE,
     EXIT_OK,
     EXIT_PARTIAL,
-    EXIT_USAGE,
     PROVIDER_SCOPE_STATUSES,
     could_have_dispatched,
     expand_recent,
@@ -32,6 +31,7 @@ from .transcript_batch_records import (
     configure_run_logging,
     observe_item,
     observe_not_dispatched,
+    record_entry,
     report,
     write_batch_outcome,
     write_manifest,
@@ -43,6 +43,10 @@ from typing import Any
 
 
 log = logging.getLogger("scraper")
+
+#: ET-G06: a same-target conflict waits this long before it gives up; a
+#: different target is never delayed at all.
+TARGET_LOCK_WAIT_SECONDS = 5.0
 
 
 def run_list(
@@ -291,23 +295,10 @@ def run_batch(
     logs_dir = get_path(cfg, "logs_dir")
     lock_file = get_path(cfg, "lock_file")
 
-    lock = SingleInstanceLock(lock_file)
-    ok, holder = lock.acquire()
-    if not ok:
-        msg = (
-            f"已有 scraper/translate 实例在运行：{holder}\n"
-            f"并发运行会互相覆盖文件、重复消耗翻译额度。\n"
-            f"确认没有其它实例后删除锁文件重试：{lock_file}"
-        )
-        print(f"\n{msg}\n", file=sys.stderr)
-        if journal is not None:
-            journal.refusal(
-                entry="scraper",
-                stage="instance-lock",
-                refusal_code="instance_lock_held",
-                location="scraper.py#_run_batch",
-            )
-        return EXIT_USAGE
+    # ET-G06: one lock per target (provider + ticker), not one lock for the whole
+    # instance root. Another ticker's batch never waits on this one; the same
+    # target is still protected, with a short backoff instead of a 0-wait exit.
+    locks = ScopedLocks(lock_file, wait_seconds=TARGET_LOCK_WAIT_SECONDS)
 
     budget: BatchBudget | None = None
     fn: FileNaming | None = None
@@ -330,35 +321,71 @@ def run_batch(
         for company in companies:
             if budget.exhausted:
                 break
-            if args.source == "fool":
-                outcome = process_fool_company(
-                    cfg=cfg, fn=fn, company=company, args=args, periods=periods,
-                    budget=budget, ctx=ctx,
-                    provider_settings=provider_settings, entries=entries,
-                    transcripts_root=transcripts_root,
-                    translate_enabled=translate_enabled,
-                    journal=journal,
+            scope = ("scraper", args.source, company["ticker"])
+            acquired, holder = locks.acquire(*scope)
+            if not acquired:
+                print(
+                    f"error: {company['ticker']}: target_lock_held: {holder}\n"
+                    f"该目标正被另一个 scraper 写入；其它公司继续。",
+                    file=sys.stderr,
                 )
-            else:
-                outcome = process_fmp_company(
-                    cfg=cfg, fn=fn, company=company, periods=periods,
-                    budget=budget, ctx=ctx,
-                    provider_settings=provider_settings, entries=entries,
-                    transcripts_root=transcripts_root,
-                    translate_enabled=translate_enabled,
-                    journal=journal,
+                if journal is not None:
+                    journal.refusal(
+                        entry="scraper",
+                        stage="target-lock",
+                        refusal_code="target_lock_held",
+                        location="scraper.py#_run_batch",
+                        argument=company["ticker"],
+                    )
+                record_entry(
+                    entries,
+                    request_id=new_request_id(),
+                    company=company,
+                    fiscal_period=None,
+                    status="output_conflict",
+                    error_code="target_lock_held",
                 )
+                continue
+            try:
+                if args.source == "fool":
+                    outcome = process_fool_company(
+                        cfg=cfg, fn=fn, company=company, args=args, periods=periods,
+                        budget=budget, ctx=ctx,
+                        provider_settings=provider_settings, entries=entries,
+                        transcripts_root=transcripts_root,
+                        translate_enabled=translate_enabled,
+                        journal=journal,
+                    )
+                else:
+                    outcome = process_fmp_company(
+                        cfg=cfg, fn=fn, company=company, periods=periods,
+                        budget=budget, ctx=ctx,
+                        provider_settings=provider_settings, entries=entries,
+                        transcripts_root=transcripts_root,
+                        translate_enabled=translate_enabled,
+                        journal=journal,
+                    )
+            finally:
+                locks.release(*scope)
             if outcome in ("budget", "stop"):
                 break
 
-        save_summary(cfg, fn, companies, transcripts_root)
+        # The summary and the run manifest are the batch's own shared outputs;
+        # they stay behind one short output lock so two different tickers cannot
+        # interleave their writes while their fetches run independently.
+        with locks.hold("scraper-outputs", args.source) as (outputs_locked, holder):
+            if not outputs_locked:
+                # Never lose the run record: write it, but say the lock was busy.
+                log.warning("batch outputs written without the output lock: %s", holder)
+            save_summary(cfg, fn, companies, transcripts_root)
         report_ready = True
     except BatchBudgetExceeded as error:
         log_exception_trace(log, logging.WARNING, "batch budget exceeded: %s", error,
                             budget.exhausted if budget else "unknown")
         if budget is not None and fn is not None:
             try:
-                save_summary(cfg, fn, companies, transcripts_root)
+                with locks.hold("scraper-outputs", args.source):
+                    save_summary(cfg, fn, companies, transcripts_root)
             except Exception as error:
                 log_exception_trace(log, logging.WARNING, "batch_summary_failed", error)
             else:
@@ -372,7 +399,10 @@ def run_batch(
         exit_code = EXIT_FAILURE
     finally:
         try:
-            manifest_facts = write_manifest(transcripts_root, args, budget, entries, started_at, periods)
+            with locks.hold("scraper-outputs", args.source) as (outputs_locked, holder):
+                if not outputs_locked:
+                    log.warning("run manifest written without the output lock: %s", holder)
+                manifest_facts = write_manifest(transcripts_root, args, budget, entries, started_at, periods)
         except Exception as exc:
             publication_failure = type(exc).__name__
             print(f"error: manifest_write_failed ({publication_failure})", file=sys.stderr)
@@ -385,7 +415,7 @@ def run_batch(
             for handler in list(log.handlers):
                 handler.close()
                 log.removeHandler(handler)
-            lock.release()
+            locks.release_all()
     if report_ready and budget is not None:
         exit_code = report(budget, entries, publication_failed=publication_failure is not None)
     if journal is not None:

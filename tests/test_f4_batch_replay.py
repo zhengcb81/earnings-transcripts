@@ -55,6 +55,7 @@ from tests.test_retrieval_runtime import (  # noqa: E402
     StallResponse,
     _SpecSession,
     fake_spec,
+    get_urls,
     read_records,
 )
 from tests.test_transcript_api import (  # noqa: E402
@@ -1964,9 +1965,12 @@ def test_batch_entry_gates_leave_their_original_code(short_root, argv, refusal_c
     assert not [row for row in rows if row["check_id"] in (ITEM, OUTCOME)]
 
 
-def test_instance_lock_conflict_leaves_its_original_code(short_root):
-    """Another instance holds the lock: exit 2, the original message and the
-    refusal recorded with its own code."""
+def test_retired_instance_lock_file_no_longer_blocks_a_batch(short_root):
+    """ET-G06: the old global ``.instance.lock`` has no authority any more.
+
+    A leftover file (or an old instance still holding it) is inert: the batch
+    locks its own targets, so this run fetches normally and records no refusal.
+    """
     case = new_case(short_root, "lock")
     lock_path = case / "out" / ".instance.lock"
     lock_path.parent.mkdir()
@@ -1979,19 +1983,18 @@ def test_instance_lock_conflict_leaves_its_original_code(short_root):
         completed = run_batch(
             case,
             fmp_argv("MSFT", case / "out"),
-            batch_spec(calls_file=case / "calls.jsonl"),
+            batch_spec(
+                periods={"2025-Q4": MSFT_Q4, "2026-Q1": MSFT_Q1},
+                calls_file=case / "calls.jsonl",
+            ),
         )
     finally:
         handle.close()
-    assert completed.returncode == 2
-    assert "已有 scraper/translate 实例在运行" in completed.stderr.decode("utf-8")
-    assert gets(case / "calls.jsonl") == []
-    assert not (case / "out" / "run_manifest.json").exists()
-    rows, details = delivered(case)
-    (refusal,) = rows
-    assert refusal["check_id"] == feedback.CHECK_INVOCATION_REFUSAL
-    record = detail_for(details, refusal["details_ref"])
-    assert (record["entry"], record["refusal_code"]) == ("scraper", "instance_lock_held")
+    assert completed.returncode == 0
+    assert get_urls(case / "calls.jsonl") == [FMP_URL] * 2
+    rows, _ = delivered(case)
+    assert not [row for row in rows if row["check_id"] == feedback.CHECK_INVOCATION_REFUSAL]
+    assert [entry["status"] for entry in manifest_of(case)["entries"]] == ["fetched", "fetched"]
 
 
 # ── 进程内单元：旁路自身绝不影响业务 ────────────────────────────

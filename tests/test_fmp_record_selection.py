@@ -94,9 +94,15 @@ def test_equivalent_rows_preserve_one_logical_candidate_and_legacy_wire():
     _assert_capture(raw, result)
     _, legacy_single = _call([row])
     assert legacy_single["status"] == "fetched" and "selected_record" not in legacy_single
+    # ET-G04: two equivalent editions are one logical record, not an ambiguity.
     _, legacy_duplicate = _call([row, dict(row)])
-    assert legacy_duplicate["status"] == "ambiguous" and legacy_duplicate["candidate_count"] == 2
-    assert "candidate_records" not in legacy_duplicate
+    assert legacy_duplicate["status"] == "fetched"
+    selection = legacy_duplicate["version_selection"]
+    assert selection["reason"] == "equivalent_duplicate"
+    assert selection["selected_index"] == 0
+    assert selection["candidate_count"] == 2
+    assert legacy_duplicate["canonical_content_sha256"] == _expected_digest(row)
+    assert "selected_record" not in legacy_duplicate
 
 
 @pytest.mark.parametrize("foreign", (
