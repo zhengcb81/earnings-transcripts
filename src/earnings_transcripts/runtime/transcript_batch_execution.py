@@ -11,7 +11,7 @@ from datetime import date, datetime
 from ..storage.lock import ScopedLocks
 from ..storage.naming import FileNaming
 from ..contracts.retrieval_budget import BatchBudget, BatchBudgetExceeded
-from ..observability.retrieval_diagnostics import exception_trace, log_exception_trace
+from ..observability.retrieval_diagnostics import ExceptionFact, exception_trace, log_exception_trace
 from ..observability.runtime_logging import EntryDiagnostics, record_local_failure
 from .transcript_batch_originals import save_summary
 from .transcript_batch_policy import (
@@ -307,7 +307,7 @@ def run_batch(
     exit_code = EXIT_FAILURE
     manifest_facts: dict[str, Any] | None = None
     publication_failure: str | None = None
-    execution_failure: list[dict] | None = None
+    execution_failure: list[ExceptionFact] | None = None
     report_ready = False
     try:
         transcripts_root.mkdir(parents=True, exist_ok=True)
@@ -357,6 +357,7 @@ def run_batch(
                         journal=journal,
                     )
                 else:
+                    assert periods is not None
                     outcome = process_fmp_company(
                         cfg=cfg, fn=fn, company=company, periods=periods,
                         budget=budget, ctx=ctx,
@@ -391,10 +392,11 @@ def run_batch(
             else:
                 report_ready = True
     except Exception as exc:
-        execution_failure = log_exception_trace(log, logging.ERROR, "unexpected batch failure", exc)
-        print(f"error: unexpected_batch_failure ({execution_failure[0]['type']})", file=sys.stderr)
+        trace_facts = log_exception_trace(log, logging.ERROR, "unexpected batch failure", exc)
+        execution_failure = trace_facts
+        print(f"error: unexpected_batch_failure ({trace_facts[0]['type']})", file=sys.stderr)
         record_local_failure(
-            "unexpected_batch_failure", {"trace": execution_failure}, identity=ctx.diagnostic_identity,
+            "unexpected_batch_failure", {"trace": trace_facts}, identity=ctx.diagnostic_identity,
         )
         exit_code = EXIT_FAILURE
     finally:

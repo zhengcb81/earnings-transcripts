@@ -22,14 +22,16 @@ _LOG_SINKS = (
     "record_local_failure", "warn_optional_failure", "report_entry_failure",
     "_report_http_log_failure", "_report_request_failure", "note_failure",
     "log_provider_failure", "log_exception_trace", "_map_listing_failure",
-    "_write_error_diagnostic", "note_pipe_failure", "note_release_failure",
-    "note_cleanup_failure",
+    "_write_error_diagnostic", "note_pipe_failure",
 )
 _LOG_WRITER_BOOL = "append_failure"
-# AT-14 stays out until the three remaining entrypoints are really wrapped:
-# the worker owns a machine stderr protocol, and both tools are standalone
-# stdlib scripts. Recorded as the single open v2 gate item, not waived.
-_ZERO_RULES = ("AT-11", "AT-13")
+_BOOTSTRAP_FNS = (
+    "observed_entry",
+    "bootstrap_entry",
+    "run_delegated_entry",
+    "run_worker_entry",
+)
+_ZERO_RULES = ("AT-11", "AT-13", "AT-14")
 
 
 def main() -> int:
@@ -46,6 +48,8 @@ def main() -> int:
     ]
     for sink in _LOG_SINKS:
         command.extend(("--log-sink", sink))
+    for bootstrap_fn in _BOOTSTRAP_FNS:
+        command.extend(("--bootstrap-fn", bootstrap_fn))
     for source in sorted(root.glob("*.py")):
         command.extend(("--source", source.name))
     command.extend(("--source", "src", "--source", "tools", "--storage", _STORAGE_OWNER))

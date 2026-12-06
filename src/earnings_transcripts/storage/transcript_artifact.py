@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass, field
@@ -23,12 +24,11 @@ from pathlib import Path
 
 from .parser import extract_body, parse_transcript_header
 
+_log = logging.getLogger(__name__)
+
 RECEIPT_SCHEMA = "et-local-text-receipt/1"
 EXTRACTION_VERSION = "et-store-original/1"
 KIND_DOWNLOAD = "download"
-# Best-effort temp-file cleanups that the filesystem refused; the atomic write
-# itself already succeeded or raised, so this is diagnostic state only.
-_CLEANUP_FAILURES: list[str] = []
 KIND_AUDIT_LEGACY = "audit-legacy"
 
 OUTCOME_VERIFIED = "verified"
@@ -344,25 +344,25 @@ def read_receipt(txt_path: Path) -> dict | None:
         raise ReceiptError("receipt_unreadable", f"{path.name}: {exc}") from exc
 
 
-def note_cleanup_failure(error: BaseException) -> None:
-    """Record a refused temporary-file cleanup instead of swallowing it."""
-    _CLEANUP_FAILURES.append(type(error).__name__)
-
-
 def write_atomic(path: Path, payload: bytes) -> None:
     """tmp + ``os.replace`` 原子落盘；失败清理临时文件，绝不先删既有文件。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = path.parent / f".{path.name}.tmp-{os.getpid()}"
+    tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}"
+    replaced = False
     try:
         tmp_path.write_bytes(payload)
         os.replace(tmp_path, path)
-        tmp_path = None
+        replaced = True
     finally:
-        if tmp_path is not None and tmp_path.exists():
+        if not replaced and tmp_path.exists():
             try:
                 tmp_path.unlink()
             except OSError as error:
-                note_cleanup_failure(error)
+                _log.debug(
+                    "temporary artifact cleanup failed (%s)",
+                    type(error).__name__,
+                    exc_info=True,
+                )
 
 
 def _receipt_binding_conflict(observation: dict | None, *, ticker: str,
@@ -385,13 +385,13 @@ def _receipt_binding_conflict(observation: dict | None, *, ticker: str,
     url = observation.get("source_url")
     if expected_url and isinstance(url, str) and url and url != expected_url:
         return OUTCOME_IDENTITY_MISMATCH, "identity_mismatch"
-    for key, actual in (("file_sha256", file_sha), ("body_sha256", body_sha)):
+    for key, actual_sha in (("file_sha256", file_sha), ("body_sha256", body_sha)):
         value = observation.get(key)
-        if isinstance(value, str) and _SHA256_RE.fullmatch(value) and value != actual:
+        if isinstance(value, str) and _SHA256_RE.fullmatch(value) and value != actual_sha:
             return OUTCOME_RECEIPT_MISMATCH, "receipt_mismatch"
-    for key, actual in (("file_bytes", file_size), ("body_bytes", body_size)):
+    for key, actual_size in (("file_bytes", file_size), ("body_bytes", body_size)):
         value = observation.get(key)
-        if type(value) is int and value >= 0 and value != actual:
+        if type(value) is int and value >= 0 and value != actual_size:
             return OUTCOME_RECEIPT_MISMATCH, "receipt_mismatch"
     return None
 

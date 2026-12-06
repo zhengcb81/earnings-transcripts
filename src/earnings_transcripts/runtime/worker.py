@@ -33,6 +33,7 @@ from ..contracts.retrieval_protocol import (
     read_request_envelope,
     result_within_limit,
 )
+from ..observability.cli_bootstrap import run_worker_entry
 from ..observability.runtime_logging import record_local_failure
 from ..observability.runtime_scope import source_fingerprint
 from ..contracts.transcript_provider_settings import ProviderSettings
@@ -234,7 +235,7 @@ def run_worker(argv: list[str], *, open_session: Callable[[Path], Any] | None = 
 
 
 def main(argv: list[str]) -> int:
-    return run_worker(argv)
+    return run_worker_entry(argv, run_worker, source_file=__file__)
 
 
 if __name__ == "__main__":

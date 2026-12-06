@@ -29,3 +29,11 @@ include = ["earnings_transcripts*"]
 
 [tool.setuptools.package-data]
 "earnings_transcripts.reader_assets" = ["index.html"]
+
+[tool.mypy]
+mypy_path = "src"
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["translatepy", "translatepy.*"]
+ignore_missing_imports = true

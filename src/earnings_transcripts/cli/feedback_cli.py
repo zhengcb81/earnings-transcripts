@@ -7,6 +7,7 @@ import sqlite3
 import sys
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from ..observability.feedback_owner_contract import (
@@ -393,10 +394,10 @@ def main(argv=None, *, runtime: EntryDiagnostics):
         parser.error("--db is required for feedback actions")
     owner = OwnerRuntime(args.db, args.sidecar, sidecar_dirs=args.sidecar_dir)
     exit_code = 0
+    payload: dict[str, Any] = {}
     try:
         if args.action in ("get-action", "get-usage"):
             receipt = owner.read(args.action_id)
-            payload = {}
             if receipt is not None:
                 if args.action == "get-action":
                     payload = {

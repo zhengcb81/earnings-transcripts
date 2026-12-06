@@ -114,6 +114,8 @@ class ReaderHandler(BaseHTTPRequestHandler):
 
 
 class ReaderServer(HTTPServer):
+    runtime: EntryDiagnostics
+
     def handle_error(self, request, client_address):
         error = sys.exc_info()[1]
         if error is not None:

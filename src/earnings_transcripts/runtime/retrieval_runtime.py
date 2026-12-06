@@ -90,7 +90,7 @@ def _read_worker_error(workdir: Path) -> dict[str, Any]:
     phase = payload.get("phase")
     trace = read_exception_trace(payload.get("exception_trace"))
     exceptions = [fact["type"] for fact in trace] or safe_exception_types(payload.get("exception_types"))
-    result = {
+    result: dict[str, Any] = {
         "worker_phase": phase if isinstance(phase, str) and phase in _WORKER_PHASES else None,
         "worker_exceptions": exceptions,
     }
@@ -151,6 +151,7 @@ def _child_diagnostics(
 
 def default_worker_launch(request_path: Path) -> WorkerCommand:
     """Choose ET’s own installed or checkout worker without consulting the request."""
+    target: tuple[str, ...]
     if __package__.startswith("src."):
         checkout = Path(__file__).resolve().parents[3]
         target = (str(checkout / "retrieval_worker.py"),)
@@ -212,7 +213,7 @@ def run_retrieval(
         return outcome
 
     workdir: Path | None = None
-    process: subprocess.Popen | None = None
+    process: subprocess.Popen[bytes] | None = None
     stderr: WorkerStderr | None = None
 
     def child_diagnostics(stage: str, detail: str | None = None) -> dict[str, Any]:
@@ -326,7 +327,7 @@ def run_retrieval(
         )
     except (OSError, TypeError, ValueError) as error:
         exception_facts = exception_trace(error)
-        diagnostics = {
+        diagnostics: dict[str, Any] | None = {
             "supervisor_stage": stage,
             "supervisor_exception_trace": exception_facts,
             "provider_activity": "not_started",

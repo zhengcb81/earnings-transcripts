@@ -11,7 +11,7 @@ import logging
 from pathlib import PureWindowsPath
 import re
 from threading import Thread
-from typing import BinaryIO, TypedDict
+from typing import IO, TypedDict
 
 
 class Frame(TypedDict):
@@ -39,7 +39,7 @@ _capture: ContextVar[list[ExceptionFact] | None] = ContextVar(
 )
 
 
-def _matches(pattern: re.Pattern, value: object) -> bool:
+def _matches(pattern: re.Pattern[str], value: object) -> bool:
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
@@ -80,12 +80,14 @@ def read_exception_trace(value: object) -> list[ExceptionFact]:
         relation = item.get("relation")
         if not isinstance(relation, str) or relation not in _RELATIONS:
             continue
-        frames = []
-        for frame in item.get("frames") if isinstance(item.get("frames"), list) else []:
+        frames: list[Frame] = []
+        raw_frames = item.get("frames")
+        for frame in raw_frames if isinstance(raw_frames, list) else []:
             if not isinstance(frame, dict):
                 continue
             file, line, function = frame.get("file"), frame.get("line"), frame.get("function")
-            if (_matches(_FILE, file) and type(line) is int and line > 0
+            if (isinstance(file, str) and isinstance(function, str)
+                    and _matches(_FILE, file) and type(line) is int and line > 0
                     and _matches(_FUNCTION, function)):
                 frames.append(Frame(file=file, line=line, function=function))
         facts.append(ExceptionFact(type=item["type"], relation=relation, frames=frames))
@@ -97,13 +99,16 @@ def exception_trace(error: BaseException) -> list[ExceptionFact]:
     facts: list[ExceptionFact] = []
     seen = set()
     pending = [(error, "raised")]
+    tb_desc = BaseException.__dict__["__traceback__"]
+    cause_desc = BaseException.__dict__["__cause__"]
+    context_desc = BaseException.__dict__["__context__"]
     while pending:
         current, relation = pending.pop()
         if id(current) in seen:
             continue
         seen.add(id(current))
-        frames = []
-        trace = BaseException.__traceback__.__get__(current)
+        frames: list[Frame] = []
+        trace = tb_desc.__get__(current)
         while trace is not None:
             code = trace.tb_frame.f_code
             file, function = PureWindowsPath(code.co_filename).name, code.co_name
@@ -116,8 +121,8 @@ def exception_trace(error: BaseException) -> list[ExceptionFact]:
             relation=relation,
             frames=frames,
         ))
-        cause = BaseException.__cause__.__get__(current)
-        context = BaseException.__context__.__get__(current)
+        cause = cause_desc.__get__(current)
+        context = context_desc.__get__(current)
         if context is not None and context is not cause:
             pending.append((context, "context"))
         if cause is not None:
@@ -134,7 +139,7 @@ def worker_trace_line(fact: ExceptionFact) -> str:
 class WorkerStderr:
     """Drain the child pipe without forwarding or storing any stderr bytes."""
 
-    def __init__(self, stream: BinaryIO) -> None:
+    def __init__(self, stream: IO[bytes]) -> None:
         self.type_hint: str | None = None
         self.exception_trace: list[ExceptionFact] = []
         self.diagnostic_write_error: str | None = None
@@ -142,7 +147,7 @@ class WorkerStderr:
         self._reader = Thread(target=self._drain, args=(stream,), daemon=True)
         self._reader.start()
 
-    def _drain(self, stream: BinaryIO) -> None:
+    def _drain(self, stream: IO[bytes]) -> None:
         in_traceback = False
         continuation = False
         try:

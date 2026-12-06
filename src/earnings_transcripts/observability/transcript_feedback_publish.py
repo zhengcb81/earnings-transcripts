@@ -22,7 +22,8 @@ from .transcript_feedback_contract import (
 )
 from .transcript_feedback_detail import build_details, now
 from .transcript_feedback_store import FeedbackRecorder
-from typing import Any, Mapping
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 
 def begin_step(
@@ -172,7 +173,7 @@ def emit_invocation_refusal(
     repository-relative location live in the detail record; raw argv never
     does.
     """
-    refusal = {
+    refusal: dict[str, Any] = {
         "entry": entry,
         "refusal_code": refusal_code,
         "stage": stage,
@@ -209,7 +210,7 @@ def emit_invocation_refusal(
 
 
 def emit_stored_original_audit(
-    recorder: FeedbackRecorder | None, records: list[Mapping[str, Any]]
+    recorder: FeedbackRecorder | None, records: Sequence[Mapping[str, Any]]
 ) -> None:
     """One observation per audited stored original, located by its relative file
     reference from the native report. The transcript body never enters feedback.

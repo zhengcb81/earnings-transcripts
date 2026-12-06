@@ -203,7 +203,7 @@ def translate_paragraphs(
     cache: JsonCache,
     translator,
     cfg: dict,
-    logger: logging.Logger = None,
+    logger: logging.Logger | None = None,
     *, runtime: EntryDiagnostics | None = None,
 ) -> list[str]:
     """

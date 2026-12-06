@@ -1,119 +1,128 @@
 """Adversarial redaction compliance for the ET production sanitizer.
 
-The vectors mirror the ecosystem specification
-``docs/plans/ecosystem-quality-audit-2026-11-27/p3-remediation-spec.md`` §二:
-32 credential shapes must lose their secret substring and 4 ordinary texts
-must survive untouched.  Every credential below is an obviously synthetic
-value; no real key is embedded here.
+Binds ET's production ``redact_text`` directly to the canonical ecosystem
+32-vector + 4-benign compliance suite (``compliance_redaction``), plus
+regressions for linear-time ReDoS immunity, quoted/folded Authorization and
+Cookie leaks, financial prose preservation, and idempotence.
 """
 
 from __future__ import annotations
 
+import json
+import time
+
 import pytest
 
+from quality.anti_trick_gate_spec.compliance_redaction import (
+    BENIGN_CASES,
+    REDACTION_VECTORS,
+    assert_redaction_compliance,
+)
 from src.earnings_transcripts.observability.runtime_scope import redact_text
 
-# (vector id, synthetic payload, substrings that must not survive)
-VECTORS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("V01", "Authorization: Bearer synth_bearer_alpha987654321",
-     ("synth_bearer_alpha987654321",)),
-    ("V02", "authorization: bearer synth_lower_tok_88776655",
-     ("synth_lower_tok_88776655",)),
-    ("V03", "Authorization: Basic c3ludGhfdXNlcjpzeW50aF9wYXNz",
-     ("c3ludGhfdXNlcjpzeW50aF9wYXNz",)),
-    ("V04", "Authorization: Token synth_drf_token_44556677",
-     ("synth_drf_token_44556677",)),
-    ("V05", "Authorization: synth_raw_auth_99887766",
-     ("synth_raw_auth_99887766",)),
-    ("V06", "Proxy-Authorization: Basic cHJveHlfdXNlcjpwcm94eV9wYXNz",
-     ("cHJveHlfdXNlcjpwcm94eV9wYXNz",)),
-    ("V07", "Authorization: Bearer\r\n\tsynth_folded_bearer_crlf01",
-     ("synth_folded_bearer_crlf01",)),
-    ("V08", "Authorization: Basic\r\n  c3ludGhfZm9sZGVkX2Jhc2ljMDI=",
-     ("c3ludGhfZm9sZGVkX2Jhc2ljMDI=",)),
-    ("V09", "Authorization:\n  Bearer synth_folded_hdr_lf03",
-     ("synth_folded_hdr_lf03",)),
-    ("V10", "'Authorization: Bearer\\r\\n\\tsynth_repr_folded_04'",
-     ("synth_repr_folded_04",)),
-    ("V11", "failed request with Bearer synth_bare_bearer_05",
-     ("synth_bare_bearer_05",)),
-    ("V12", "Bearer\n\tsynth_bare_folded_bearer_06",
-     ("synth_bare_folded_bearer_06",)),
-    ("V13", "upstream rejected Basic c3ludGhfYmFyZV9iYXNpY18wNw==",
-     ("c3ludGhfYmFyZV9iYXNpY18wNw==",)),
-    ("V14", "Basic\r\n  c3ludGhfYmFyZV9mb2xkZWRfMDg=",
-     ("c3ludGhfYmFyZV9mb2xkZWRfMDg=",)),
-    ("V15", "Cookie: session_id=synth_cookie_val_09; csrftoken=synth_csrf_10",
-     ("synth_cookie_val_09", "synth_csrf_10")),
-    ("V16", "Set-Cookie: sid=synth_setcookie_11; HttpOnly; Secure",
-     ("synth_setcookie_11",)),
-    ("V17", "X-API-Key: synth_xapikey_header_12",
-     ("synth_xapikey_header_12",)),
-    ("V18", "https://synth_u1:synth_p1_secret@api.example.invalid/v1",
-     ("synth_p1_secret",)),
-    ("V19", "https://synth_single_url_tok_13@git.example.invalid/repo.git",
-     ("synth_single_url_tok_13",)),
-    ("V20", "wss://synth_ws_user:synth_ws_pass_14@stream.example.invalid/ws",
-     ("synth_ws_pass_14",)),
-    ("V21", "postgresql://synth_pg:synth_pg_pass_15@127.0.0.1:5432/db",
-     ("synth_pg_pass_15",)),
-    ("V22", "redis://:synth_redis_pwd_16@127.0.0.1:6379/0 "
-            "socks5://u:synth_socks_17@127.0.0.1:1080",
-     ("synth_redis_pwd_16", "synth_socks_17")),
-    ("V23", "ftp://synth_ftp:synth_ftp_pwd_18@files.example.invalid/a.pdf",
-     ("synth_ftp_pwd_18",)),
-    ("V24", "GET /q?api_key=synth_qkey_19&access_token=synth_qtok_20&token=synth_qtok_21",
-     ("synth_qkey_19", "synth_qtok_20", "synth_qtok_21")),
-    ("V25", '{"password": "synth_json_pwd_22", "client_secret": "synth_json_sec_23"}',
-     ("synth_json_pwd_22", "synth_json_sec_23")),
-    ("V26", "API_SECRET=synth_env_sec_24 DEEPSEEK_API_KEY=synth_env_ds_25",
-     ("synth_env_sec_24", "synth_env_ds_25")),
-    ("V27", "key1=sk-1234567890 key2=sk-proj-SynthLongKeyAbCdEf1234567890",
-     ("sk-1234567890", "SynthLongKeyAbCdEf1234567890")),
-    ("V28", "tavily=tvly-synth9876543210abcdef",
-     ("tvly-synth9876543210abcdef",)),
-    ("V29", "ghp_SynthPat0123456789 gho_SynthOauth0123456789 ghu_SynthUsr0123456789 "
-            "ghs_SynthSrv0123456789 ghr_SynthRef0123456789",
-     ("SynthPat0123456789", "SynthOauth0123456789", "SynthUsr0123456789",
-      "SynthSrv0123456789", "SynthRef0123456789")),
-    ("V30", "AIzaSySynthShort12 AIzaSySynthLongKey0123456789abcdef",
-     ("AIzaSySynthShort12", "AIzaSySynthLongKey0123456789abcdef")),
-    ("V31", "Traceback (most recent call last):\nRuntimeError: "
-            "https://u:synth_tb_pwd_26@host failed Authorization: Bearer\n\tsynth_tb_tok_27",
-     ("synth_tb_pwd_26", "synth_tb_tok_27")),
-    ("V32", '{"err": "Authorization: Basic\\n  c3ludGhfZXNjX2Jhc2ljXzI4", '
-            '"cookie": "Cookie: k=synth_ck_29"}',
-     ("c3ludGhfZXNjX2Jhc2ljXzI4", "synth_ck_29")),
+
+def test_canonical_32_vector_and_4_benign_redaction_compliance() -> None:
+    report = assert_redaction_compliance(redact_text)
+    assert report.passed is True
+    assert report.total_vectors == 32
+    assert report.passed_vectors == 32
+    assert report.total_benign == 4
+    assert report.passed_benign == 4
+    assert report.leaked_vectors == ()
+    assert report.corrupted_benign == ()
+
+
+@pytest.mark.parametrize(
+    ("label", "payload"),
+    [
+        ("hyphenated-run", "a-" * 4000 + "x"),
+        ("quoted-hyphenated-run", '"' + "a-" * 4000 + 'x"'),
+        ("cli-hyphenated-run", "--" + "a-" * 4000 + "x"),
+        ("cookie-spaces", "Cookie:" + " " * 4000 + "x"),
+        ("bearer-long-alpha", "Bearer " + "a" * 4000),
+        ("basic-spaces", "Basic " + " " * 4000 + "x"),
+    ],
 )
+def test_redaction_is_linear_time_without_redos(label: str, payload: str) -> None:
+    started = time.perf_counter()
+    redact_text(payload)
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    assert elapsed_ms < 50.0, f"ReDoS regression on {label}: {elapsed_ms:.2f} ms"
 
-# Ordinary owner text that must survive byte for byte (the four benign shapes).
-BENIGN: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("B01", "Basic earnings per share rose 12% in Q3 2026.", ()),
-    ("B02", "https://www.cninfo.com.cn/new/disclosure/detail?stockCode=002371", ()),
-    ("B03", "token_count=4096, max_tokens=8192, secret_sauce_score=0",
-     ("token_count=4096", "max_tokens=8192", "secret_sauce_score=0")),
-    ("B04", "ValueError: invalid fiscal_year=2026 at company_wiki/app/cli.py:42", ()),
+
+@pytest.mark.parametrize(
+    ("payload", "secret"),
+    [
+        ('{"Authorization": "synth_raw_json_tok_99"}', "synth_raw_json_tok_99"),
+        ("{'Authorization': 'synth_raw_py_tok_98'}", "synth_raw_py_tok_98"),
+        ('{"Proxy-Authorization": "synth_raw_proxy_97"}', "synth_raw_proxy_97"),
+        ("Authorization:\r\n  synth_raw_folded_88", "synth_raw_folded_88"),
+        ("'Authorization:\r\n  synth_raw_repr_77'", "synth_raw_repr_77"),
+        (r"'Authorization:\r\n  synth_raw_repr_77'", "synth_raw_repr_77"),
+        ("Authorization: Bearer a1b2c3d", "a1b2c3d"),
+        ("Authorization: Bearer abcdefghijklmnop", "abcdefghijklmnop"),
+    ],
 )
+def test_live_secret_variants_never_leak(payload: str, secret: str) -> None:
+    redacted = redact_text(payload)
+    assert secret not in redacted, f"leaked {secret!r} in {redacted!r}"
+    assert "[REDACTED]" in redacted
+    assert redact_text(redacted) == redacted
 
 
-@pytest.mark.parametrize("vector,payload,secrets", VECTORS, ids=[row[0] for row in VECTORS])
-def test_redaction_vector_leaks_no_secret(vector, payload, secrets):
-    output = redact_text(payload)
-    for secret in secrets:
-        assert secret not in output, f"{vector} leaked {secret!r}: {output!r}"
-    assert "[REDACTED]" in output, f"{vector} kept no redaction marker: {output!r}"
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "Basic Understanding",
+        "Basic Authentication failed",
+        "Basic EPS_2026",
+        "Bearer shares",
+        "bearer bond",
+    ],
+)
+def test_financial_and_english_prose_survives_untouched(prose: str) -> None:
+    assert redact_text(prose) == prose
 
 
-@pytest.mark.parametrize("vector,payload,preserved", BENIGN, ids=[row[0] for row in BENIGN])
-def test_ordinary_owner_text_survives(vector, payload, preserved):
-    output = redact_text(payload)
-    for fragment in preserved:
-        assert fragment in output, f"{vector} damaged {fragment!r}: {output!r}"
-    if not preserved:
-        assert output == payload, f"{vector} rewrote ordinary text: {output!r}"
+def test_cookie_and_auth_in_json_preserve_sibling_fields_and_valid_json() -> None:
+    cookie_sample = '{"Cookie": "session_id=synth_ck_01", "keep": "visible_field"}'
+    cookie_out = redact_text(cookie_sample)
+    assert "synth_ck_01" not in cookie_out
+    assert json.loads(cookie_out) == {"Cookie": "[REDACTED]", "keep": "visible_field"}
+    assert redact_text(cookie_out) == cookie_out
+
+    auth_sample = '{"Authorization": "synth_raw_json_tok_99", "keep": "visible_field"}'
+    auth_out = redact_text(auth_sample)
+    assert "synth_raw_json_tok_99" not in auth_out
+    assert json.loads(auth_out) == {"Authorization": "[REDACTED]", "keep": "visible_field"}
+    assert redact_text(auth_out) == auth_out
 
 
-def test_every_vector_is_covered_once():
-    assert len(VECTORS) == 32
-    assert len({row[0] for row in VECTORS}) == 32
-    assert len(BENIGN) == 4
+def test_redaction_is_idempotent_across_all_vectors_and_json_shapes() -> None:
+    for vector in REDACTION_VECTORS:
+        once = redact_text(vector.sample)
+        twice = redact_text(once)
+        assert twice == once, f"{vector.vector_id} not idempotent: {once!r} -> {twice!r}"
+        assert "[REDACTED]]" not in once
+
+    for benign in BENIGN_CASES:
+        once = redact_text(benign.sample)
+        assert redact_text(once) == once
+
+    json_pwd = '{"password": "synth_json_pwd_22"}'
+    redacted_pwd = redact_text(json_pwd)
+    assert json.loads(redacted_pwd) == {"password": "[REDACTED]"}
+    assert redact_text(redacted_pwd) == redacted_pwd
+    assert "[REDACTED]]" not in redacted_pwd
+
+    for unquoted_edge in (
+        '{"password": [REDACTED]}',
+        "{password: synth_unquoted_01}",
+        "[token=synth_unquoted_02]",
+        '{"err": "token=synth_unquoted_03"}',
+    ):
+        once = redact_text(unquoted_edge)
+        twice = redact_text(once)
+        assert twice == once, f"edge not idempotent: {once!r} -> {twice!r}"
+        if not unquoted_edge.startswith("["):
+            assert "[REDACTED]]" not in once

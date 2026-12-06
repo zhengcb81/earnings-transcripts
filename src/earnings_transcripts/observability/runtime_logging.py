@@ -9,6 +9,7 @@ from contextlib import closing, contextmanager
 from copy import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import errno
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -16,7 +17,7 @@ import os
 from pathlib import Path
 import sys
 from time import monotonic, sleep
-from typing import Mapping
+from typing import Any, Mapping, NoReturn
 
 from ..storage.lock import SingleInstanceLock
 from .retrieval_diagnostics import exception_trace
@@ -85,7 +86,7 @@ def track_entry(entry: str, source: str) -> Iterator[EntryDiagnostics]:
 class DiagnosticArgumentParser(argparse.ArgumentParser):
     """Preserve native usage output without echoing credential-shaped tokens."""
 
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> NoReturn:
         super().error(redact_text(message))
 
 
@@ -144,14 +145,60 @@ def log_segments(active: Path) -> tuple[Path, Path, Path, Path]:
     )
 
 
+# Windows sharing/access/lock violations and POSIX lock contention that may
+# defer rollover temporarily without classifying the log store permanently broken.
+_TRANSIENT_WINERRORS = frozenset({5, 32, 33})
+_TRANSIENT_ERRNOS = frozenset(
+    code
+    for code in (
+        errno.EAGAIN,
+        errno.EACCES,
+        errno.EBUSY,
+        getattr(errno, "EWOULDBLOCK", errno.EAGAIN),
+    )
+)
+
+
+def _is_transient_rollover_error(error: OSError) -> bool:
+    """Distinguish transient lock contention from permanent storage faults (ENOSPC/EROFS)."""
+    winerror = getattr(error, "winerror", None)
+    if winerror is not None:
+        return winerror in _TRANSIENT_WINERRORS
+    return error.errno in _TRANSIENT_ERRNOS
+
+
 class _OwnerFileHandler(RotatingFileHandler):
-    failed = False
-    report: FailureReporter | None = None
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.failed: bool = False
+        self.report: FailureReporter | None = None
+        self._reported_kinds: set[str] = set()
+        self._tail_checked: bool = False
+
+    def _report_once(self, kind: str, error: BaseException) -> None:
+        if self.report is None or kind in self._reported_kinds:
+            return
+        self._reported_kinds.add(kind)
+        self.report(kind, error)
+
+    def _report_rollover_error(self, error: OSError) -> None:
+        kind = (
+            "et_log_rotation_deferred"
+            if _is_transient_rollover_error(error)
+            else "et_log_rotation_failed"
+        )
+        self._report_once(kind, error)
+
+    def _clear_rollover_warnings(self) -> None:
+        self._reported_kinds.discard("et_log_rotation_deferred")
+        self._reported_kinds.discard("et_log_rotation_failed")
 
     def doRollover(self) -> None:
         if self.stream is not None:
             self.stream.close()
-            self.stream = None
+            setattr(self, "stream", None)
+        if self.backupCount <= 0:
+            return
         if self.backupCount > 2:
             self._shift_archives()
             return
@@ -160,48 +207,71 @@ class _OwnerFileHandler(RotatingFileHandler):
             # Recover a prior interruption before beginning another rollover.
             # An existing newest means the active file already moved into place.
             if pending.exists():
-                pending.replace(oldest if newest.exists() else newest)
+                os.replace(pending, oldest if newest.exists() else newest)
             if newest.exists():
-                newest.replace(pending)
+                os.replace(newest, pending)
             try:
-                active.replace(newest)
+                os.replace(active, newest)
             except OSError:
                 if pending.exists():
-                    pending.replace(newest)
+                    try:
+                        os.replace(pending, newest)
+                    except OSError as rollback_error:
+                        self._report_rollover_error(rollback_error)
                 raise
             # Prune the oldest archive only after the active file is safe.
             # A refused replace leaves both older segments readable.
             if pending.exists():
-                pending.replace(oldest)
+                os.replace(pending, oldest)
         except OSError as error:
-            if self.report is not None:
-                self.report("et_log_rotation_deferred", error)
+            self._report_rollover_error(error)
+            return
+        self._clear_rollover_warnings()
+
+    def _next_staging_path(self, active: Path) -> Path:
+        index = 1
+        while True:
+            candidate = active.with_name(f"{active.name}.rotating.{index}")
+            if not candidate.exists():
+                return candidate
+            index += 1
 
     def _shift_archives(self) -> None:
         """Retain every archive a long-running writer is configured to keep.
 
-        The default ET policy keeps the two reviewed segments; a caller that
-        asks for more retention needs each older segment moved one step down,
-        oldest first, so no retained record is overwritten mid-shift.
+        Move the active file to a staging name FIRST. Only after that move
+        succeeds are older archives (.backupCount-1 -> .backupCount ... .1 -> .2)
+        shifted and staging promoted to .1. Under a shared read lock or storage
+        fault on the active file, zero existing archives are deleted or shifted.
         """
         active = Path(self.baseFilename)
+        if not active.exists():
+            return
+        staging = self._next_staging_path(active)
         try:
-            for index in range(self.backupCount, 0, -1):
-                source = active.with_name(f"{active.name}.{index}")
-                if index == self.backupCount:
-                    if source.exists():
-                        source.unlink()
-                elif source.exists():
-                    source.replace(active.with_name(f"{active.name}.{index + 1}"))
-            if active.exists():
-                active.replace(active.with_name(active.name + ".1"))
+            os.replace(active, staging)
         except OSError as error:
-            if self.report is not None:
-                self.report("et_log_rotation_deferred", error)
+            self._report_rollover_error(error)
+            return
+        try:
+            for index in range(self.backupCount - 1, 0, -1):
+                source = active.with_name(f"{active.name}.{index}")
+                if source.exists():
+                    os.replace(source, active.with_name(f"{active.name}.{index + 1}"))
+            os.replace(staging, active.with_name(active.name + ".1"))
+        except OSError as error:
+            if staging.exists() and not active.exists():
+                try:
+                    os.replace(staging, active)
+                except OSError as rollback_error:
+                    self._report_rollover_error(rollback_error)
+            self._report_rollover_error(error)
+            return
+        self._clear_rollover_warnings()
 
     def _open(self):
         """Never glue the next record onto an interrupted fragment."""
-        if getattr(self, "_tail_checked", False):
+        if self._tail_checked:
             return super()._open()
         self._tail_checked = True
         base = Path(self.baseFilename)
@@ -216,8 +286,7 @@ class _OwnerFileHandler(RotatingFileHandler):
                         repair.flush()
                         os.fsync(repair.fileno())
         except OSError as error:
-            if self.report is not None:
-                self.report("et_log_recovery_failed", error)
+            self._report_once("et_log_recovery_failed", error)
         return super()._open()
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -241,13 +310,12 @@ class _OwnerFileHandler(RotatingFileHandler):
         try:
             os.fsync(stream.fileno())
         except (OSError, ValueError) as error:
-            if self.report is not None:
-                self.report("et_log_sync_failed", error)
+            self._report_once("et_log_sync_failed", error)
 
     def handleError(self, record: logging.LogRecord) -> None:
         error = sys.exc_info()[1]
-        if error is not None and not self.failed and self.report is not None:
-            self.report("et_log_write_failed", error)
+        if error is not None and not self.failed:
+            self._report_once("et_log_write_failed", error)
         self.failed = True
 
 

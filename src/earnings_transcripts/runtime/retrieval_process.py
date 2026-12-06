@@ -7,13 +7,12 @@ import os
 import signal
 import subprocess
 import sys
-from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, TypedDict
 
 if sys.platform == "win32":
-    from ctypes import WinError
+    from ctypes import WinError, wintypes
 
 
 @dataclass(frozen=True)
@@ -27,7 +26,12 @@ class WorkerCommand:
 WorkerLaunch = Callable[[Path], WorkerCommand]
 
 
-def worker_launch_options() -> dict[str, bool | int]:
+class WorkerLaunchOptions(TypedDict, total=False):
+    creationflags: int
+    start_new_session: bool
+
+
+def worker_launch_options() -> WorkerLaunchOptions:
     if sys.platform == "win32":
         return {"creationflags": subprocess.CREATE_NO_WINDOW}
     return {"start_new_session": True}
@@ -42,29 +46,29 @@ def kill_worker_group(pid: int) -> None:
             pass
 
 
-class _BasicLimits(ctypes.Structure):
-    _fields_ = [
-        ("per_process_time", ctypes.c_int64),
-        ("per_job_time", ctypes.c_int64),
-        ("flags", wintypes.DWORD),
-        ("minimum_working_set", ctypes.c_size_t),
-        ("maximum_working_set", ctypes.c_size_t),
-        ("active_processes", wintypes.DWORD),
-        ("affinity", ctypes.c_size_t),
-        ("priority_class", wintypes.DWORD),
-        ("scheduling_class", wintypes.DWORD),
-    ]
+if sys.platform == "win32":
+    class _BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("per_process_time", ctypes.c_int64),
+            ("per_job_time", ctypes.c_int64),
+            ("flags", wintypes.DWORD),
+            ("minimum_working_set", ctypes.c_size_t),
+            ("maximum_working_set", ctypes.c_size_t),
+            ("active_processes", wintypes.DWORD),
+            ("affinity", ctypes.c_size_t),
+            ("priority_class", wintypes.DWORD),
+            ("scheduling_class", wintypes.DWORD),
+        ]
 
-
-class _ExtendedLimits(ctypes.Structure):
-    _fields_ = [
-        ("basic", _BasicLimits),
-        ("io_counters", ctypes.c_uint64 * 6),
-        ("process_memory", ctypes.c_size_t),
-        ("job_memory", ctypes.c_size_t),
-        ("peak_process_memory", ctypes.c_size_t),
-        ("peak_job_memory", ctypes.c_size_t),
-    ]
+    class _ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("basic", _BasicLimits),
+            ("io_counters", ctypes.c_uint64 * 6),
+            ("process_memory", ctypes.c_size_t),
+            ("job_memory", ctypes.c_size_t),
+            ("peak_process_memory", ctypes.c_size_t),
+            ("peak_job_memory", ctypes.c_size_t),
+        ]
 
 
 def enter_windows_job() -> None:

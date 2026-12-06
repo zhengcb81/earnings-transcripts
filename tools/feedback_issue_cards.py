@@ -16,11 +16,50 @@ occurrence log beside it.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import json
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from earnings_transcripts.observability.cli_bootstrap import (
+        bootstrap_entry,
+        diagnostic_argument_parser,
+    )
+else:
+    try:
+        from earnings_transcripts.observability.cli_bootstrap import (
+            bootstrap_entry,
+            diagnostic_argument_parser,
+        )
+    except ModuleNotFoundError:
+        try:
+            from src.earnings_transcripts.observability.cli_bootstrap import (
+                bootstrap_entry,
+                diagnostic_argument_parser,
+            )
+        except ModuleNotFoundError:
+            def diagnostic_argument_parser(*, description: str) -> argparse.ArgumentParser:
+                return argparse.ArgumentParser(description=description)
+
+            def bootstrap_entry(
+                entry: str,
+                runner: Callable[[], int],
+                *,
+                owner: bool = False,
+                source_file: str | None = None,
+            ) -> int:
+                del owner, source_file
+                try:
+                    return runner()
+                except (KeyboardInterrupt, SystemExit):
+                    raise
+                except Exception as error:
+                    if sys.stderr is not None:
+                        sys.stderr.write(f"error: {entry}: {type(error).__name__}\n")
+                    return 1
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CARDS_DIR = ROOT / "docs" / "plans" / "feedback-loop-2026-11-17" / "issues"
@@ -260,8 +299,8 @@ def list_cards(*, cards_dir: Path = DEFAULT_CARDS_DIR) -> list[dict[str, Any]]:
     return cards
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+def _run_cli(argv: list[str] | None = None) -> int:
+    parser = diagnostic_argument_parser(
         description="Attach feedback observations to this repository's issue cards."
     )
     parser.add_argument("--import", dest="import_path", help="Observation sidecar (JSONL).")
@@ -277,6 +316,10 @@ def main(argv: list[str] | None = None) -> int:
     summary = import_observations(Path(args.import_path), cards_dir=cards_dir)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    return bootstrap_entry("feedback_issue_cards", lambda: _run_cli(argv), source_file=__file__)
 
 
 if __name__ == "__main__":

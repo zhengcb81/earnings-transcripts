@@ -36,7 +36,7 @@ from typing import Any
 log = logging.getLogger("scraper")
 
 
-def find_english_file(fn: FileNaming, ticker: str, quarter: str, output_dir: Path = None) -> Path:
+def find_english_file(fn: FileNaming, ticker: str, quarter: str, output_dir: Path | None = None) -> Path:
     """返回该季度英文原文应处的路径（不保证存在）。与保存落盘规则保持一致。"""
     if output_dir:
         q = quarter.replace(" ", "_")
@@ -48,7 +48,7 @@ def plan_action(
     fn: FileNaming,
     ticker: str,
     quarter: str,
-    output_dir: Path = None,
+    output_dir: Path | None = None,
     translate_enabled: bool = False,
 ) -> str:
     """这个季度接下来会做什么：skip / translate / download。--dry-run 与真实跳过判断共用。"""
@@ -98,7 +98,7 @@ def quarter_from_filename(fn: FileNaming, ticker: str, path: Path) -> str:
     return stem.replace("_", " ")
 
 
-def save_summary(cfg: dict, fn: FileNaming, companies: list, output_dir: Path = None):
+def save_summary(cfg: dict, fn: FileNaming, companies: list, output_dir: Path | None = None):
     """按磁盘上的实际文件生成本地语料清单（不按本次运行结果截断）。"""
     transcripts_dir = output_dir or get_path(cfg, "transcripts_dir")
     summary_path = transcripts_dir / "summary.txt"
@@ -228,7 +228,8 @@ def _store_original(
     receipt_bytes = _download_receipt_bytes(cfg, company, transcript, text, payload)
     budget.take_output(len(payload) + len(receipt_bytes))
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = path.parent / f".{path.name}.tmp-{os.getpid()}"
+    tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}"
+    replaced = False
     try:
         tmp_path.write_bytes(payload)
         if path.exists():  # 并发竞态：已有原件绝不覆盖
@@ -238,7 +239,7 @@ def _store_original(
                 return ("output_conflict", path)
             return (_existing_status(cfg, existing, transcript), path)
         os.replace(tmp_path, path)
-        tmp_path = None
+        replaced = True
         if receipt_bytes:
             try:
                 write_atomic(receipt_path(path), receipt_bytes)
@@ -246,7 +247,7 @@ def _store_original(
                 log_exception_trace(log, logging.WARNING, "receipt_write_failed", exc)
         return ("fetched", path)
     finally:
-        if tmp_path is not None and tmp_path.exists():
+        if not replaced and tmp_path.exists():
             try:
                 tmp_path.unlink()
             except OSError as error:
