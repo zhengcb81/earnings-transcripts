@@ -130,7 +130,7 @@ jobs:
       - name: Verify source on one runner
         if: matrix.shard == 0 && matrix.platform == 'linux'
         run: |
-          python -m pip install ruff==0.15.18 mypy==1.19.0
+          python -m pip install ruff==0.15.18 mypy==1.19.0 types-PyYAML
           python -B -m quality.anti_trick_gate_spec verify-manifest --spec-dir quality/anti_trick_gate_spec --expected-version 2.0.0
           ruff check . --extend-exclude docs,.planning
           python -B -m compileall -q -l . tools tests
