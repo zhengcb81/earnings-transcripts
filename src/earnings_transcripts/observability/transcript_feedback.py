@@ -101,7 +101,7 @@ from .transcript_feedback_store import (
     IDENTITY_LOCK_SLEEP_SECONDS as IDENTITY_LOCK_SLEEP_SECONDS,
     IDENTITY_LOCK_STALE_SECONDS as IDENTITY_LOCK_STALE_SECONDS,
 )
-from typing import Any
+from typing import Any, NoReturn
 
 
 class InvocationRefusal(Exception):
@@ -119,7 +119,7 @@ class RefusalCapturingParser(argparse.ArgumentParser):
     only the missing observation is added.
     """
 
-    def error(self, message: str) -> None:  # noqa: D401 - argparse contract
+    def error(self, message: str) -> NoReturn:  # noqa: D401 - argparse contract
         raise InvocationRefusal(message)
 
 

@@ -337,13 +337,13 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
             runtime.stage = "request-validation"
             invocation.emit("input_parsed", request=public_request(request),
                             retrieval_step_id=step_id(request, args.operation))
-            started_at = transcript_feedback.begin_step(
+            started_detail = transcript_feedback.begin_step(
                 recorder,
                 request=request,
                 operation=args.operation,
                 evidence_ref=app.evidence_ref,
             )
-            started_at = started_at.get("started_at") if started_at else None
+            started_at = started_detail.get("started_at") if started_detail else None
             # Provider implementation is imported only on the paths that need
             # it; validation/gating is pure and stays in the parent.
             preflight = None

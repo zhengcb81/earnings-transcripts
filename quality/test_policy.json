@@ -1,17 +1,29 @@
 {
-  "schema": "s6-test-policy/1",
+  "schema": "s6-test-policy/2",
+  "required_platforms": [
+    "linux",
+    "windows"
+  ],
+  "allowed_exclude_markers": [
+    "live",
+    "manual_paid"
+  ],
+  "legacy_marker_caps": {},
+  "excluded_test_dirs": {},
   "platforms": {
     "linux": {
       "roots": [
         "tests"
       ],
-      "markexpr": "not live"
+      "markexpr": "not live",
+      "max_runtime_skips": 0
     },
     "windows": {
       "roots": [
         "tests"
       ],
-      "markexpr": "not live"
+      "markexpr": "not live",
+      "max_runtime_skips": 0
     }
   }
 }

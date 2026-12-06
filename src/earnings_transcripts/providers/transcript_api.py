@@ -155,6 +155,7 @@ def fetch_transcript(
             }
         )
         if provider == "fmp":
+            assert fmp_api_key is not None
             return fetch_fmp_transcript(
                 normalized,
                 session,

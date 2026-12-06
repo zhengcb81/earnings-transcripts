@@ -163,9 +163,8 @@ class ExtractionResult:
 
 def _metadata_marks_ui(tag: Tag) -> bool:
     for attr in ("class", "id", "data-testid", "data-type"):
-        values = tag.get(attr)
-        if not isinstance(values, list):
-            values = [values]
+        raw_values = tag.get(attr)
+        values: tuple[object, ...] = tuple(raw_values) if isinstance(raw_values, list) else (raw_values,)
         for value in values:
             if not isinstance(value, str):
                 continue
@@ -216,7 +215,7 @@ class _DocumentVisibility:
 
     def exposed(self, tag: Tag) -> bool:
         missing = []
-        current = tag
+        current: Tag | None = tag
         exposed = True
         while isinstance(current, Tag):
             token = id(current)
@@ -415,7 +414,8 @@ def extract(page: bytes) -> ExtractionResult:
         # owns the title over a distinct speaker heading inside main.
         if (fallback_diagnostic == DIAG_FALLBACK_ARTICLE
                 or region.name == "main" and layout_header is not None):
-            title = title_by_owner.get(leading_owner, title)
+            if leading_owner is not None:
+                title = title_by_owner.get(leading_owner, title)
         title_ids = {token for token, value in title_by_owner.items() if value == title}
         paragraphs = _paragraphs([run for run in runs if run[0] not in title_ids])
         body = "\n\n".join(paragraphs).strip()

@@ -13,7 +13,8 @@ from .transcript_feedback_contract import (
 from .transcript_feedback_detail import build_details, now
 from .transcript_feedback_publish import begin_step, emit_invocation_refusal
 from .transcript_feedback_store import FeedbackRecorder
-from typing import Any, Mapping
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 
 class BatchJournal:
@@ -186,7 +187,7 @@ class BatchJournal:
         budget: Any = None,
         exhausted: str | None = None,
         publication_failure: str | None = None,
-        execution_failure: list[dict] | None = None,
+        execution_failure: Sequence[Mapping[str, Any]] | None = None,
     ) -> None:
         """Record the run facts the whole-batch outcome is judged against."""
         self._run = {

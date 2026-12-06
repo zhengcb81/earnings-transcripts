@@ -14,22 +14,27 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import logging
 import os
 import re
+import sys
 import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
-try:
-    import msvcrt                      # Windows
-except ImportError:                    # pragma: no cover - 非 Windows
-    msvcrt = None
+_msvcrt: Any = None
+_fcntl: Any = None
+if sys.platform == "win32":
+    import msvcrt as _msvcrt  # Windows
+else:
     try:
-        import fcntl                   # POSIX
+        import fcntl as _fcntl  # POSIX
     except ImportError:
-        fcntl = None
+        _fcntl = None
+
+_log = logging.getLogger(__name__)
 
 
 # 只锁第 0 字节；持有者信息从第 1 字节开始写。
@@ -81,6 +86,8 @@ def pid_alive(pid: int) -> bool:
 
 def _windows_pid_alive(pid: int) -> bool:   # pragma: no cover - 仅 Windows
     """Windows 上用同步句柄判断，绝不用 ``os.kill(pid, 0)``（那是终止进程）。"""
+    if sys.platform != "win32":
+        return False
     import ctypes
 
     kernel32 = ctypes.windll.kernel32
@@ -89,9 +96,9 @@ def _windows_pid_alive(pid: int) -> bool:   # pragma: no cover - 仅 Windows
     error_invalid_parameter = 87
     handle = kernel32.OpenProcess(synchronize, False, pid)
     if not handle:
-        return kernel32.GetLastError() != error_invalid_parameter
+        return bool(kernel32.GetLastError() != error_invalid_parameter)
     try:
-        return kernel32.WaitForSingleObject(handle, 0) == wait_timeout
+        return bool(kernel32.WaitForSingleObject(handle, 0) == wait_timeout)
     finally:
         kernel32.CloseHandle(handle)
 
@@ -141,10 +148,10 @@ class SingleInstanceLock:
 
         try:
             handle.seek(0)
-            if msvcrt is not None:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, _LOCK_BYTES)
-            elif fcntl is not None:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if _msvcrt is not None:
+                _msvcrt.locking(handle.fileno(), _msvcrt.LK_NBLCK, _LOCK_BYTES)
+            elif _fcntl is not None:
+                _fcntl.flock(handle, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
         except (OSError, IOError):
             handle.close()
             return False, _holder_report(self.path)
@@ -168,16 +175,16 @@ class SingleInstanceLock:
             self._fh.seek(_LOCK_BYTES)
             self._fh.truncate()          # 清掉持有者信息，避免误导
             self._fh.flush()
-        except (OSError, IOError):
-            pass
+        except (OSError, IOError) as error:
+            _log.debug("lock holder clear failed (%s)", type(error).__name__, exc_info=True)
         try:
             self._fh.seek(0)
-            if msvcrt is not None:
-                msvcrt.locking(self._fh.fileno(), msvcrt.LK_UNLCK, 1)
-            elif fcntl is not None:
-                fcntl.flock(self._fh, fcntl.LOCK_UN)
-        except (OSError, IOError):
-            pass
+            if _msvcrt is not None:
+                _msvcrt.locking(self._fh.fileno(), _msvcrt.LK_UNLCK, 1)
+            elif _fcntl is not None:
+                _fcntl.flock(self._fh, _fcntl.LOCK_UN)
+        except (OSError, IOError) as error:
+            _log.debug("lock unlock failed (%s)", type(error).__name__, exc_info=True)
         finally:
             self._fh.close()
             self._fh = None

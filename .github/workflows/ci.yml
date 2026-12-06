@@ -130,12 +130,15 @@ jobs:
       - name: Verify source on one runner
         if: matrix.shard == 0 && matrix.platform == 'linux'
         run: |
-          python -m pip install ruff==0.15.18 mypy==1.19.0
+          python -m pip install ruff==0.15.18 mypy==1.19.0 types-PyYAML
+          python -B -m quality.anti_trick_gate_spec verify-manifest --spec-dir quality/anti_trick_gate_spec --expected-version 2.0.0
           ruff check . --extend-exclude docs,.planning
-          python -m compileall -q -l . tools tests
-          python -m compileall -q src
-          python -m mypy --python-version 3.10 --explicit-package-bases --follow-imports=silent src/earnings_transcripts/contracts/retrieval_budget.py src/earnings_transcripts/contracts/retrieval_protocol.py src/earnings_transcripts/runtime/retrieval_process.py src/earnings_transcripts/observability/runtime_scope.py src/earnings_transcripts/contracts/transcript_contracts.py
-          python -m quality.source_checks
+          python -B -m compileall -q -l . tools tests
+          python -B -m compileall -q src tools
+          python -B -m mypy --no-incremental --explicit-package-bases src tools
+          python -B -m quality.source_checks
+          python -B -m quality.anti_trick_gate_spec scan --root . --pyproject pyproject.toml --log-context src/earnings_transcripts/observability/retrieval_diagnostics.py:_capture --log-writer-bool append_failure --log-sink record_local_failure --log-sink warn_optional_failure --log-sink report_entry_failure --log-sink _report_http_log_failure --log-sink _report_request_failure --log-sink note_failure --log-sink log_provider_failure --log-sink log_exception_trace --log-sink _map_listing_failure --log-sink _write_error_diagnostic --log-sink note_pipe_failure --bootstrap-fn observed_entry --bootstrap-fn bootstrap_entry --bootstrap-fn run_delegated_entry --bootstrap-fn run_worker_entry --source eval_translation.py --source feedback_control.py --source make_interleaved.py --source reader.py --source retrieval_worker.py --source scraper.py --source transcript_audit.py --source transcript_tool.py --source translate.py --source src --source tools --storage src/earnings_transcripts/cli/feedback_cli.py --machine-entry transcript_tool.py --machine-entry src/earnings_transcripts/cli/tool_cli.py --machine-entry feedback_control.py --machine-entry src/earnings_transcripts/cli/feedback_cli.py --machine-entry tools/feedback_owner.py --strict --no-slack --baseline quality/ratchet_baseline.json --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14
+          python -B -m quality.anti_trick_gate_spec ci-contract --root . --config ci_contract.json
       - name: Record canonical offline test inventory
         env:
           RESEARCH_FEEDBACK_STATE_ROOT: ${{ runner.temp }}/et-feedback
@@ -179,8 +182,8 @@ jobs:
           merge-multiple: true
       - name: Bind actual execution to both canonical inventories
         run: >-
-          python -m quality.anti_trick_gate_spec coverage
-          --revision "${{ env.TEST_REVISION }}" --policy quality/test_policy.json
+          python -B -m quality.anti_trick_gate_spec coverage
+          --revision "${{ env.TEST_REVISION }}" --repo-root . --policy quality/test_policy.json
           --platform linux --platform windows evidence/*.json
 
   release_verified:

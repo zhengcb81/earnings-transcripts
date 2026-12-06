@@ -45,25 +45,25 @@ class FileNaming:
         """将 bilingual 文件路径转换为对应的 interleaved 文件路径。"""
         return bilingual_path.parent / bilingual_path.name.replace(self.bilingual_suffix, self.interleaved_suffix).replace(self.bilingual_ext, self.interleaved_ext)
 
-    def find_english_files(self, ticker: str = None) -> list[Path]:
+    def find_english_files(self, ticker: str | None = None) -> list[Path]:
         """查找所有英文原文文件，可选按 ticker 过滤。"""
         pattern = f"*{self.english_suffix}{self.english_ext}"
         if ticker:
             d = self.company_dir(ticker)
             return sorted(d.glob(pattern)) if d.exists() else []
-        files = []
+        files: list[Path] = []
         for d in sorted(self.transcripts_dir.iterdir()):
             if d.is_dir():
                 files.extend(d.glob(pattern))
         return sorted(files)
 
-    def find_bilingual_files(self, ticker: str = None) -> list[Path]:
+    def find_bilingual_files(self, ticker: str | None = None) -> list[Path]:
         """查找所有 bilingual 文件，可选按 ticker 过滤。"""
         pattern = f"*{self.bilingual_suffix}{self.bilingual_ext}"
         if ticker:
             d = self.company_dir(ticker)
             return sorted(d.glob(pattern)) if d.exists() else []
-        files = []
+        files: list[Path] = []
         for d in sorted(self.transcripts_dir.iterdir()):
             if d.is_dir():
                 files.extend(d.glob(pattern))

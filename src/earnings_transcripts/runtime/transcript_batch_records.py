@@ -8,6 +8,7 @@ import json
 import logging
 import os
 
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from ..contracts.retrieval_budget import BatchBudget
@@ -181,7 +182,7 @@ def write_batch_outcome(
     budget: BatchBudget | None,
     manifest: dict[str, Any] | None,
     publication_failure: str | None = None,
-    execution_failure: list[dict] | None = None,
+    execution_failure: Sequence[Mapping[str, Any]] | None = None,
 ) -> None:
     """写下一批的整体结果：真实退出码、原 manifest 引用与计量。"""
     if journal is None:

@@ -395,7 +395,7 @@ def fetch_fmp_transcript(
     selected_record = None
     version_diagnostic: dict[str, Any] | None = None
     if selection is not None:
-        candidates = {}
+        candidates: dict[str, tuple[Any, dict[str, Any]]] = {}
         for record in eligible:
             binding = record.binding(ticker=ticker, period=expected_period)
             candidates.setdefault(binding["key"], (record, binding))

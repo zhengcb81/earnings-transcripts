@@ -77,12 +77,12 @@ def read_history(run_id: str, attempt_id: str, step: str | None = None) -> dict[
     root = state_root()
     if root is None:
         return {"status": "unavailable", "events": []}
-    run_id = safe_public_word(run_id, fallback="run")
-    attempt_id = safe_public_word(attempt_id, fallback="attempt")
-    step = safe_public_word(step, fallback="request")
+    safe_run_id = safe_public_word(run_id, fallback="run")
+    safe_attempt_id = safe_public_word(attempt_id, fallback="attempt")
+    safe_step = safe_public_word(step, fallback="request")
     events = []
     unavailable = False
-    logs = (_LOG, "runtime_errors.log") if step is None else (_LOG,)
+    logs = (_LOG, "runtime_errors.log") if safe_step is None else (_LOG,)
     paths = (path for log in logs for path in log_segments(storage_path(root / "logs" / log)))
     for path in paths:
         try:
@@ -93,9 +93,9 @@ def read_history(run_id: str, attempt_id: str, step: str | None = None) -> dict[
                     except (ValueError, RecursionError):
                         continue
                     if (isinstance(row, dict) and row.get("owner") == OWNER
-                            and safe_public_word(row.get("run_id"), fallback="run") == run_id
-                            and safe_public_word(row.get("attempt_id"), fallback="attempt") == attempt_id
-                            and (step is None or safe_public_word(row.get("step_id"), fallback="request") == step)):
+                            and safe_public_word(row.get("run_id"), fallback="run") == safe_run_id
+                            and safe_public_word(row.get("attempt_id"), fallback="attempt") == safe_attempt_id
+                            and (safe_step is None or safe_public_word(row.get("step_id"), fallback="request") == safe_step)):
                         if path.name.startswith("runtime_errors.log"):
                             if row.get("event") not in {"invocation_failure", "invocation_refusal", "translation_failure"}:
                                 continue
@@ -152,7 +152,7 @@ class WorkerLifetime:
                             usage=self.usage, cleanup_error=cleanup)
         finally:
             try:
-                if os.name != "nt" and os.getpgrp() == os.getpid():
+                if sys.platform != "win32" and os.getpgrp() == os.getpid():
                     kill_worker_group(os.getpid())
             finally:
                 os._exit(1)

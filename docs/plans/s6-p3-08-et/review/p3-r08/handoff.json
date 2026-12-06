@@ -1,0 +1,23 @@
+{
+  "card": "P3-R08",
+  "repo": "earnings-transcripts",
+  "branch": "codex/p3-r08-et-20261205",
+  "base_sha": "c02cba861eeea2e2a6063dac6c31f0717430fd2f",
+  "source_sha": "4eae6c4cb6d4c608d145b3ebecbe25949ace5c40",
+  "spec_version": "2.0.0",
+  "spec_manifest_sha256": "97a3f0ffdef28c00dbe31bf72bd962e4eda151197dd83c2aa25fa476bdfbbbd6",
+  "metrics": {
+    "internal_import_edges": 244,
+    "cycle_node_count": 0,
+    "cycle_edge_count": 0,
+    "baseline_slack": 0,
+    "at11_count": 0,
+    "at13_count": 0,
+    "at14_count": 0,
+    "mypy_files": 66,
+    "redaction_vectors": "32/32 + 4/4 benign + 23/23 adversarial Cookie/mixed-quote + 5/5 prose + 16x8K ReDoS max 7.94ms",
+    "rollover_scenarios": "R01-R05 + B-04 (0 visible windows) + direct-checkout PYTHONPATH='' CLI redaction/logging verified"
+  },
+  "review_verdict": "ACCEPTED",
+  "review_receipt": "docs/plans/s6-p3-08-et/review/p3-r08/review_receipt.json"
+}

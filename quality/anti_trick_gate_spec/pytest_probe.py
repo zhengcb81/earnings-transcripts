@@ -1,9 +1,9 @@
-"""Optional pytest hook using pytest only as the calling test runner."""
+"""Optional pytest hook using pytest only as the calling test runner (spec v2.0.0)."""
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
+import sys
 
 from .evidence import _TEST_EVIDENCE
 
@@ -31,8 +31,10 @@ def pytest_configure(config):
 def _selection(config):
     """Describe the actual collection, independently of any declared target."""
     filters = {
-        name for name in ("keyword", "deselect", "ignore", "ignore_glob", "noconftest",
-                          "pyargs", "lf", "stepwise", "continue_on_collection_errors")
+        name for name in (
+            "keyword", "deselect", "ignore", "ignore_glob", "noconftest",
+            "pyargs", "lf", "stepwise", "continue_on_collection_errors",
+        )
         if config.getoption(name, default=False)
     }
     overrides = config.getoption("override_ini", default=()) or ()
@@ -44,32 +46,58 @@ def _selection(config):
         filters.add("alternate-config")
     if _COLLECTORS.intersection(config.getoption("plugins", default=()) or ()):
         filters.add("disabled-test-collector")
+    repository = config.rootpath.resolve(strict=True)
+    invocation = config.invocation_params.dir.resolve(strict=True)
     roots = []
     for selected in config.args:
         name, separator, _ = selected.partition("::")
         if separator:
             filters.add("node-selector")
-        target = (config.invocation_params.dir / name).resolve()
-        if not target.is_relative_to(config.rootpath):
+        target = (invocation / name).resolve()
+        if not target.is_relative_to(repository):
             filters.add("outside-root")
         else:
-            roots.append(target.relative_to(config.rootpath).as_posix())
+            roots.append(target.relative_to(repository).as_posix())
     confcut = config.getoption("confcutdir", default=None)
-    if confcut and Path(confcut).resolve() != config.rootpath:
+    if confcut and (invocation / confcut).resolve() != repository:
         filters.add("confcutdir")
-    if config.rootpath != config.invocation_params.dir:
+    if repository != invocation:
         filters.add("outside-owner-working-directory")
-    return {"roots": sorted(roots), "markexpr": config.getoption("markexpr").strip(),
-            "filters": sorted(filters)}
+    return {
+        "roots": sorted(roots),
+        "markexpr": config.getoption("markexpr").strip(),
+        "filters": sorted(filters),
+    }
+
+
+def _skip_reason(report) -> str:
+    longrepr = getattr(report, "longrepr", None)
+    if isinstance(longrepr, tuple) and len(longrepr) >= 3:
+        raw = str(longrepr[2])
+    elif longrepr is not None:
+        raw = str(longrepr)
+    else:
+        raw = ""
+    cleaned = " ".join(raw.splitlines()).strip()
+    if cleaned.lower().startswith("skipped:"):
+        cleaned = cleaned[len("skipped:"):].strip()
+    return cleaned[:200]
 
 
 class _Recorder:
     def __init__(self):
         self.executed: set[str] = set()
+        self.runtime_skips: dict[tuple[str, str], dict[str, str]] = {}
 
     def pytest_runtest_logreport(self, report):
         if report.when == "call" and not report.skipped:
             self.executed.add(report.nodeid)
+        elif report.skipped and report.when in ("setup", "call"):
+            self.runtime_skips[(report.nodeid, report.when)] = {
+                "nodeid": report.nodeid,
+                "when": report.when,
+                "reason": _skip_reason(report),
+            }
 
     def pytest_sessionfinish(self, session, exitstatus):
         if exitstatus in (2, 3, 4, 5):
@@ -77,6 +105,9 @@ class _Recorder:
         config = session.config
         collect_only = config.getoption("collectonly")
         nodes = {item.nodeid for item in session.items} if collect_only else self.executed
+        skips = [] if collect_only else [
+            entry for _, entry in sorted(self.runtime_skips.items())
+        ]
         result = {
             "schema": _TEST_EVIDENCE,
             "revision": config.getoption("--s6-revision"),
@@ -84,6 +115,7 @@ class _Recorder:
             "role": "inventory" if collect_only else "execution",
             "exit_code": int(exitstatus),
             "node_ids": sorted(nodes),
+            "runtime_skips": skips,
             "selection": _selection(config),
         }
         path = Path(config.getoption("--s6-evidence"))

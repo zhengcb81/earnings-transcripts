@@ -129,9 +129,10 @@ def _candidate_urls(
 ) -> list[dict[str, Any]]:
     text = listing_html.decode("utf-8", errors="replace")
     soup = BeautifulSoup(text, "html.parser")
-    raw_urls = {
-        html.unescape(urljoin(base_url, anchor.get("href", "")))
+    raw_urls: set[str] = {
+        html.unescape(urljoin(base_url, href))
         for anchor in soup.find_all("a", href=True)
+        if isinstance(href := anchor.get("href"), str)
     }
     raw_urls.update(
         html.unescape(match.group(0))

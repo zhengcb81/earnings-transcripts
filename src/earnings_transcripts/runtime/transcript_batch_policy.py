@@ -129,6 +129,11 @@ def base_request(
     ET-G01: the batch command is the collection intent; the request itself
     carries no download gate.
     """
+    body_cap = (
+        MAX_BODY_BYTES
+        if budget.response_bytes_left is None
+        else min(MAX_BODY_BYTES, budget.response_bytes_left)
+    )
     return {
         "schema_version": REQUEST_SCHEMA,
         "request_id": new_request_id(),
@@ -139,7 +144,7 @@ def base_request(
         "as_of_date": date.today().isoformat(),
         "provider": provider,
         "timeout_seconds": request_timeout(budget),
-        "max_body_bytes": max(1, min(MAX_BODY_BYTES, budget.response_bytes_left)),
+        "max_body_bytes": max(1, body_cap),
     }
 
 

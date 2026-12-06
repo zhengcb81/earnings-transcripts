@@ -11,16 +11,30 @@ Usage:
 
 import json
 import re
-from src.earnings_transcripts.observability.runtime_logging import record_local_failure
+from src.earnings_transcripts.observability.runtime_logging import (
+    DiagnosticArgumentParser, EntryDiagnostics, record_local_failure,
+)
 from src.earnings_transcripts.observability.retrieval_diagnostics import exception_trace
+from src.earnings_transcripts.observability.transcript_feedback import observed_entry
 import time
-import argparse
 from pathlib import Path
 
-from src.earnings_transcripts.storage.common import (
-    load_config, extract_body, split_paragraphs,
-    MiMoTranslator, MiniMaxTranslator, DeepSeekTranslator,
-)
+_COMMON_IMPORT_ERROR: Exception | None = None
+try:
+    from src.earnings_transcripts.storage.common import (
+        load_config, extract_body, split_paragraphs,
+        MiMoTranslator, MiniMaxTranslator, DeepSeekTranslator,
+    )
+except Exception as _import_error:
+    _COMMON_IMPORT_ERROR = _import_error
+    record_local_failure(
+        "translation_evaluation_import_failure",
+        {
+            "entry": "translation_eval_cli",
+            "stage": "import-bootstrap",
+            "exception_trace": exception_trace(_import_error),
+        },
+    )
 
 
 # ── 评测样本选取 ──
@@ -237,9 +251,15 @@ def run_evaluation(cfg: dict, n_samples: int = 9, judge_name: str = "mimo"):
                 print(f"    数字保留: {auto['number_preservation']:.0%}")
                 print(f"    译文: {zh[:100]}...")
 
-            except Exception as e:
-                print(f" ERROR: {e}")
-                row["translations"][name] = {"error": str(e)}
+            except Exception as error:
+                # A provider URL or header may ride in the message text, so
+                # only the class name reaches the console; the trace is logged.
+                record_local_failure("translation_evaluation_failure", {
+                    "stage": "translate", "backend": name,
+                    "exception_trace": exception_trace(error),
+                })
+                print(f" ERROR: {type(error).__name__}")
+                row["translations"][name] = {"error": type(error).__name__}
 
         results.append(row)
 
@@ -377,16 +397,23 @@ def generate_report(results: list, translators: dict) -> str:
     return "\n".join(lines)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="翻译质量评测")
+@observed_entry("translation_eval_cli")
+def main(argv=None, *, runtime: EntryDiagnostics):
+    parser = DiagnosticArgumentParser(description="翻译质量评测")
     parser.add_argument("--samples", type=int, default=9, help="评测样本数")
     parser.add_argument("--judge", default="mimo", choices=["mimo", "minimax", "deepseek"],
                         help="裁判模型")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    if _COMMON_IMPORT_ERROR is not None:
+        runtime.stage = "import-bootstrap"
+        raise RuntimeError("translation dependencies unavailable") from _COMMON_IMPORT_ERROR
 
     cfg = load_config()
+    runtime.begin("translation-evaluation")
     run_evaluation(cfg, n_samples=args.samples, judge_name=args.judge)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

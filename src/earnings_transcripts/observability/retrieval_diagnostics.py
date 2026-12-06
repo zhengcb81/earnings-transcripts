@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import builtins
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -12,7 +11,7 @@ import logging
 from pathlib import PureWindowsPath
 import re
 from threading import Thread
-from typing import BinaryIO, TypedDict
+from typing import IO, TypedDict
 
 
 class Frame(TypedDict):
@@ -31,11 +30,6 @@ _TYPE = re.compile(r"[A-Za-z_][A-Za-z_0-9]{0,127}")
 _FILE = re.compile(r"(?:[A-Za-z_0-9][A-Za-z_0-9.-]{0,127}|<frozen [A-Za-z_][A-Za-z_0-9.]{0,118}>)")
 _FUNCTION = re.compile(r"(?:[A-Za-z_][A-Za-z_0-9]{0,127}|<[a-z]+>)")
 _RELATIONS = {"raised", "cause", "context", "cleanup"}
-_BUILTIN_ERRORS = {
-    name.encode("ascii"): name
-    for name, value in vars(builtins).items()
-    if isinstance(value, type) and issubclass(value, BaseException)
-}
 _DIAGNOSTIC_WRITE_PREFIX = b"ET worker diagnostic write failed: "
 _TYPED_WORKER_PREFIX = b"ET worker exception fact: "
 _TRACEBACK_HEADER = b"Traceback (most recent call last):"
@@ -45,8 +39,28 @@ _capture: ContextVar[list[ExceptionFact] | None] = ContextVar(
 )
 
 
-def _matches(pattern: re.Pattern, value: object) -> bool:
+def _matches(pattern: re.Pattern[str], value: object) -> bool:
     return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def _exception_label(field: bytes) -> str | None:
+    """Keep the reported class of a raised exception, third-party ones included.
+
+    The worker envelope is the only channel that survives a failed diagnostic
+    write, so a custom or third-party class name must be carried through
+    instead of collapsing to ``None`` whenever it is not a builtin.
+    """
+    name = field.decode("ascii", "ignore").strip().rsplit(".", 1)[-1]
+    return name if _matches(_TYPE, name) else None
+
+
+def note_pipe_failure(owner: "WorkerStderr", error: BaseException) -> None:
+    """Keep a broken child pipe on the worker facts without writing to stderr.
+
+    The supervisor's stderr may itself be the machine channel, so the failure
+    is recorded rather than written.
+    """
+    owner.pipe_failure = type(error).__name__
 
 
 def safe_exception_types(value: object) -> list[str]:
@@ -66,12 +80,14 @@ def read_exception_trace(value: object) -> list[ExceptionFact]:
         relation = item.get("relation")
         if not isinstance(relation, str) or relation not in _RELATIONS:
             continue
-        frames = []
-        for frame in item.get("frames") if isinstance(item.get("frames"), list) else []:
+        frames: list[Frame] = []
+        raw_frames = item.get("frames")
+        for frame in raw_frames if isinstance(raw_frames, list) else []:
             if not isinstance(frame, dict):
                 continue
             file, line, function = frame.get("file"), frame.get("line"), frame.get("function")
-            if (_matches(_FILE, file) and type(line) is int and line > 0
+            if (isinstance(file, str) and isinstance(function, str)
+                    and _matches(_FILE, file) and type(line) is int and line > 0
                     and _matches(_FUNCTION, function)):
                 frames.append(Frame(file=file, line=line, function=function))
         facts.append(ExceptionFact(type=item["type"], relation=relation, frames=frames))
@@ -83,13 +99,16 @@ def exception_trace(error: BaseException) -> list[ExceptionFact]:
     facts: list[ExceptionFact] = []
     seen = set()
     pending = [(error, "raised")]
+    tb_desc = BaseException.__dict__["__traceback__"]
+    cause_desc = BaseException.__dict__["__cause__"]
+    context_desc = BaseException.__dict__["__context__"]
     while pending:
         current, relation = pending.pop()
         if id(current) in seen:
             continue
         seen.add(id(current))
-        frames = []
-        trace = BaseException.__traceback__.__get__(current)
+        frames: list[Frame] = []
+        trace = tb_desc.__get__(current)
         while trace is not None:
             code = trace.tb_frame.f_code
             file, function = PureWindowsPath(code.co_filename).name, code.co_name
@@ -102,8 +121,8 @@ def exception_trace(error: BaseException) -> list[ExceptionFact]:
             relation=relation,
             frames=frames,
         ))
-        cause = BaseException.__cause__.__get__(current)
-        context = BaseException.__context__.__get__(current)
+        cause = cause_desc.__get__(current)
+        context = context_desc.__get__(current)
         if context is not None and context is not cause:
             pending.append((context, "context"))
         if cause is not None:
@@ -120,14 +139,15 @@ def worker_trace_line(fact: ExceptionFact) -> str:
 class WorkerStderr:
     """Drain the child pipe without forwarding or storing any stderr bytes."""
 
-    def __init__(self, stream: BinaryIO) -> None:
+    def __init__(self, stream: IO[bytes]) -> None:
         self.type_hint: str | None = None
         self.exception_trace: list[ExceptionFact] = []
         self.diagnostic_write_error: str | None = None
+        self.pipe_failure: str | None = None
         self._reader = Thread(target=self._drain, args=(stream,), daemon=True)
         self._reader.start()
 
-    def _drain(self, stream: BinaryIO) -> None:
+    def _drain(self, stream: IO[bytes]) -> None:
         in_traceback = False
         continuation = False
         try:
@@ -136,7 +156,7 @@ class WorkerStderr:
                     if not continuation:
                         line = chunk.rstrip(b"\r\n")
                         if line.startswith(_DIAGNOSTIC_WRITE_PREFIX):
-                            self.diagnostic_write_error = _BUILTIN_ERRORS.get(
+                            self.diagnostic_write_error = _exception_label(
                                 line.removeprefix(_DIAGNOSTIC_WRITE_PREFIX)
                             )
                         elif line.startswith(_TYPED_WORKER_PREFIX):
@@ -150,13 +170,15 @@ class WorkerStderr:
                         elif line == _TRACEBACK_HEADER:
                             in_traceback = True
                         elif in_traceback and not line.startswith((b" ", b"\t")):
-                            label = _BUILTIN_ERRORS.get(line.partition(b":")[0])
+                            label = _exception_label(line.partition(b":")[0])
                             if label is not None:
                                 self.type_hint = label
                                 in_traceback = False
                     continuation = not chunk.endswith(b"\n")
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as error:
+            # A broken pipe is a diagnostic of its own: it explains why no
+            # further child evidence arrived, and it must not vanish.
+            note_pipe_failure(self, error)
 
     def finish(self) -> None:
         # Worker code spawns no children. Keep even unexpected pipe ownership

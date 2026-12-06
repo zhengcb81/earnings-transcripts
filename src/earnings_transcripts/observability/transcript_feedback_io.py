@@ -8,8 +8,7 @@ import re
 import tempfile
 
 from pathlib import Path
-from .runtime_scope import FEEDBACK_DIR_ENV, state_root
-from .transcript_feedback_contract import is_text
+from .runtime_scope import FEEDBACK_DIR_ENV, default_state_root, state_root
 from typing import Any, Mapping
 
 
@@ -65,9 +64,10 @@ def inbox_path(environ: Mapping[str, str] | None = None) -> Path:
     """The public inbox ROOT consumes: ``RESEARCH_FEEDBACK_DIR`` or the default."""
     env = os.environ if environ is None else environ
     raw = env.get(FEEDBACK_DIR_ENV)
-    if is_text(raw) and raw.strip():
+    if isinstance(raw, str) and raw.strip():
         return Path(raw.strip())
-    return state_root(env) / "observations"
+    root = state_root(env)
+    return (root if root is not None else default_state_root()) / "observations"
 
 
 def encode_records(records: list[Mapping[str, Any]]) -> bytes:

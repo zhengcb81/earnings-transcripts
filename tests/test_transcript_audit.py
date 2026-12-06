@@ -13,8 +13,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -263,8 +261,9 @@ def test_audit_module_imports_no_network_translator_or_scraper():
 def test_real_msft_originals_are_audited_readonly(tmp_path, capsys):
     msft_dir = ROOT / "transcripts" / "MSFT"
     files = sorted(msft_dir.glob("*_earnings_call.txt"))
-    if not files:
-        pytest.skip("worktree has no tracked MSFT originals")
+    # The originals are tracked, so their absence is a broken checkout rather
+    # than a reason to skip: a skipped audit proves nothing about the contract.
+    assert files, "tracked MSFT originals are the fixture of this readonly audit"
     before = snapshot(msft_dir)
 
     report_dir = tmp_path / "msft-report"  # 仓库外目标目录：不存在 → tmp 回收

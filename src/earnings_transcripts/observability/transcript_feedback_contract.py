@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from typing import Any, Mapping
+from typing import Any, Mapping, TypeGuard
 
 
 OBSERVATION_SCHEMA = "feedback-observation/1"
@@ -217,7 +217,7 @@ COMPLETION_SUCCESS_STATUSES = frozenset({"fetched", "discovered"})
 #: untouched by its owner survives before it is treated as abandoned.
 
 
-def is_text(value: Any) -> bool:
+def is_text(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and value != ""
 
 

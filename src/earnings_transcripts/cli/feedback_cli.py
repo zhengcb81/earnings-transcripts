@@ -7,6 +7,7 @@ import sqlite3
 import sys
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from ..observability.feedback_owner_contract import (
@@ -387,16 +388,16 @@ def main(argv=None, *, runtime: EntryDiagnostics):
     args = parser.parse_args(argv)
     runtime.begin(args.action, persist=args.action in ACTIONS and state_root() is not None)
     if args.action == "runtime-history":
-        print(canonical_json(read_history(args.run_id, args.attempt_id, args.step_id)))
+        print(canonical_json(read_history(args.run_id, args.attempt_id, args.step_id)))  # protocol-stdout: runtime-history machine reply
         return 0
     if args.db is None:
         parser.error("--db is required for feedback actions")
     owner = OwnerRuntime(args.db, args.sidecar, sidecar_dirs=args.sidecar_dir)
     exit_code = 0
+    payload: dict[str, Any] = {}
     try:
         if args.action in ("get-action", "get-usage"):
             receipt = owner.read(args.action_id)
-            payload = {}
             if receipt is not None:
                 if args.action == "get-action":
                     payload = {
@@ -418,7 +419,7 @@ def main(argv=None, *, runtime: EntryDiagnostics):
         feedback.report_entry_failure("feedback_owner", args.action, error, publish=False, runtime=runtime)
         payload = {"state": "unknown", "error_type": type(error).__name__}
         exit_code = 2
-    print(canonical_json(payload))
+    print(canonical_json(payload))  # protocol-stdout: action result machine reply
     return exit_code
 
 

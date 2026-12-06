@@ -15,12 +15,31 @@ occurrence log beside it.
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from earnings_transcripts.observability.cli_bootstrap import (
+        bootstrap_entry,
+        diagnostic_argument_parser,
+    )
+else:
+    try:
+        from earnings_transcripts.observability.cli_bootstrap import (
+            bootstrap_entry,
+            diagnostic_argument_parser,
+        )
+    except ModuleNotFoundError:
+        _repo_root = str(Path(__file__).resolve().parents[1])
+        if _repo_root not in sys.path:
+            sys.path.append(_repo_root)
+        from src.earnings_transcripts.observability.cli_bootstrap import (
+            bootstrap_entry,
+            diagnostic_argument_parser,
+        )
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CARDS_DIR = ROOT / "docs" / "plans" / "feedback-loop-2026-11-17" / "issues"
@@ -260,8 +279,8 @@ def list_cards(*, cards_dir: Path = DEFAULT_CARDS_DIR) -> list[dict[str, Any]]:
     return cards
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+def _run_cli(argv: list[str] | None = None) -> int:
+    parser = diagnostic_argument_parser(
         description="Attach feedback observations to this repository's issue cards."
     )
     parser.add_argument("--import", dest="import_path", help="Observation sidecar (JSONL).")
@@ -277,6 +296,10 @@ def main(argv: list[str] | None = None) -> int:
     summary = import_observations(Path(args.import_path), cards_dir=cards_dir)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    return bootstrap_entry("feedback_issue_cards", lambda: _run_cli(argv), source_file=__file__)
 
 
 if __name__ == "__main__":

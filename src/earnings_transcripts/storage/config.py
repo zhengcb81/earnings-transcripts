@@ -36,12 +36,12 @@ def get_path(cfg: dict, key: str) -> Path:
     return base / cfg["paths"][key]
 
 
-def setup_logging(cfg: dict, log_file: str = None, *, runtime: EntryDiagnostics | None = None) -> logging.Logger:
+def setup_logging(cfg: dict, log_file: str | None = None, *, runtime: EntryDiagnostics | None = None) -> logging.Logger:
     """根据配置初始化日志。"""
     return configure_run_logging(cfg.get("logging", {}), Path(log_file) if log_file else None, runtime=runtime)
 
 
-def load_companies(cfg: dict, filter_ticker: str = None) -> list[dict]:
+def load_companies(cfg: dict, filter_ticker: str | None = None) -> list[dict]:
     """从 companies.txt 加载公司列表。"""
     comp_cfg = cfg.get("companies", {})
     delimiter = comp_cfg.get("delimiter", "|")

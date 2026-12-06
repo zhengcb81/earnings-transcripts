@@ -103,13 +103,11 @@ def process_fool_company(
             f"error: {ticker}: {listing_status}/{listing.get('error_code') or '-'}",
             file=sys.stderr,
         )
-        entry = record_entry(
+        record_entry(
             entries, request_id=listing_request_id, company=company, fiscal_period=None,
             status=listing_status, error_code=listing.get("error_code"),
             elapsed_seconds=time.monotonic() - listing_started,
         )
-    else:
-        entry = None
     if journal is not None:
         observe_item(
             journal,

@@ -199,13 +199,13 @@ class DeliveryRecorder(FeedbackRecorder):
             base = self._base_members(rows)
             original = [row for identifier, row in rows.items() if identifier in base]
             delivered = self._publish_group(self.delivery_hex, original, details) if original else True
-            for identifier, row in rows.items():
+            for identifier, item in rows.items():
                 if identifier not in base:
                     # One deterministic successor per late occurrence. Its ACK
                     # covers exactly that key, even if the host consumes the data.
                     seed = f"{self.delivery_hex}/{identifier}".encode("ascii")
                     successor = hashlib.sha256(seed).hexdigest()[:32]
-                    if not self._publish_group(successor, [row], details):
+                    if not self._publish_group(successor, [item], details):
                         delivered = False
             return delivered
         except (OSError, ValueError, TypeError, KeyError) as exc:

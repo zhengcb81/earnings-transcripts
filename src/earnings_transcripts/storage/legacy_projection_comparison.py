@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from typing import Iterator
 
 from bs4 import BeautifulSoup
-from bs4.element import CData, NavigableString, Tag
+from bs4.element import CData, NavigableString, PageElement, Tag
 
 # Exact-type membership mirrors bs4's get_text(): subclasses such as Comment,
 # Script, Stylesheet, TemplateString, Doctype, Declaration and
@@ -103,7 +103,7 @@ class _BlockEvidence:
 def _iter_text_pieces(node: Tag, stats: ComparisonStats | None) -> Iterator[str]:
     """Yield the exact string pieces ``get_text`` would concatenate, in
     document order, without recursion."""
-    stack: list[Iterator[Tag | NavigableString]] = [iter(node.children)]
+    stack: list[Iterator[PageElement]] = [iter(node.children)]
     while stack:
         children = stack[-1]
         try:
@@ -223,7 +223,7 @@ def _collect_evidence(
 
     # Traversal entries: (children iterator, block evidence or None for
     # non-block tags). ``frames`` mirrors only the block entries.
-    stack: list[tuple[Iterator[Tag | NavigableString], _BlockEvidence | None]] = [
+    stack: list[tuple[Iterator[PageElement], _BlockEvidence | None]] = [
         (iter(main.children), None)
     ]
     while stack:

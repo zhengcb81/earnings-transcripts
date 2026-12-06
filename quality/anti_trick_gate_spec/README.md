@@ -1,62 +1,64 @@
-# S6 engineering checks
+# S6 engineering checks (`anti_trick_gate_spec` v2.0.0)
 
-P1-00 provides a reference for each module to use from its own repository. It reads source, offline test results and review receipts. Python 3.11+ is sufficient. Pytest is needed only when its optional recording plugin is used.
+`anti_trick_gate_spec` v2.0.0 is the zero-dependency Python standard-library reference gate package maintained in `company-wiki/tools/anti_trick_gate_spec/` and synced to each adopting repository with cryptographic drift protection (`spec_manifest.json`). Python 3.11+ is sufficient; `pytest` is needed only when using the optional `pytest_probe` plugin or running the test suite.
 
-## Scan the real source
+## 1. Verify spec manifest (`s6-spec-manifest/1`)
 
-Run from the owning repository with the module's complete production source inventory. Use additional source arguments for production directories or standalone entrypoints. Record the initial inventory using the same source, storage and machine-entry selections on the unchanged integration target.
+All production `.py` files in `tools/anti_trick_gate_spec/` (excluding `tests/` and `__pycache__/`) are hashed using LF-normalized bytes (`\r\n` -> `\n`) for Windows/Linux parity.
 
 ```text
-python -m tools.anti_trick_gate_spec baseline --source src/company_wiki --storage src/company_wiki/catalog_storage
-python -m tools.anti_trick_gate_spec scan --source src/company_wiki --storage src/company_wiki/catalog_storage --baseline ratchet_baseline.json --strict
-python -m unittest discover -s tools/anti_trick_gate_spec/tests
+python -m tools.anti_trick_gate_spec generate-manifest --spec-dir tools/anti_trick_gate_spec
+python -m tools.anti_trick_gate_spec verify-manifest --spec-dir tools/anti_trick_gate_spec --expected-version 2.0.0
 ```
 
-Storage selection follows the repository's existing authoritative storage package. The sample is illustrative and should be corrected to the current supported package paths at adoption. Use the baseline command's JSON stdout as the versioned baseline. The strict command exits 1 for a new finding identity, increased multiplicity, or an existing source omitted from the previously covered inventory. A moved line alone preserves finding identity. A normal scan without strict produces observations with exit 0. Input or evidence errors return 2. Do not regenerate a baseline from the candidate to decide whether to accept it. Review the baseline diff against the integration target when retiring legacy cases.
+Any single-byte drift, missing file, extra `.py` file, or version mismatch exits with code `1`.
 
-AT-01 builds a dependency graph of explicit, resolved intra-repo imports including deferred imports. TYPE_CHECKING-only paths are excluded. A package initializer is a dependency when its public attributes are read, while an exact sibling submodule is a direct dependency. Import aliases follow their module and function binding scopes and respect parameter and assignment shadows. AT-02 to AT-08 locate compatibility aliases, captured forwarding bindings, inherited write and storage paths, implicit registries, deferred imports, SQL owner bypass and test/package contamination. AT-09 reports file and function size and Protocol width for architectural review. AT-10 compares the identities and membership hashes of waiver declarations and Ruff per-file ignores. AT-11 reports host-path literals, hidden exceptions and changes to diagnostic channels. Supply `--machine-entry` for owners with machine-readable stdout. Use `--log-context relative/path.py:NAME` for an independently reviewed logging-only ContextVar. AT-12 identifies fixed CI test lists in source and separately checks what CI executed.
+## 2. Scan real source (`AT-00` .. `AT-14`, `s6-static-baseline/2`)
 
-The scanner identifies inspectable patterns. Review call ownership when an attribute receiver or callback is ambiguous. Dynamic loading, lazy package `__getattr__`, OS process behavior and many side effects need the owner behavior tests below. Report paths and symbolic findings avoid original source text.
+The CLI (`scan` / `baseline`) runs ruleset `2` by default, auto-reads `<root>/pyproject.toml` (or explicit `--pyproject`) to resolve `[tool.setuptools.package-dir]` (including `"" = "scripts"` even when `scripts/__init__.py` exists) and `[tool.setuptools.packages.find].where`, and emits `s6-static-baseline/2` with `internal_import_edges` and monotonic `cycle_metrics` (`scc_count`, `cycle_node_count`, `cycle_edge_count`).
 
-## Record what CI ran
-
-Keep a reviewed owner policy in the adopting repository. Declare its complete canonical test roots and marker expression for each required platform. For example:
-
-```json
-{
-  "schema": "s6-test-policy/1",
-  "platforms": {
-    "linux": {"roots": ["tests"], "markexpr": "not live and not windows_only"},
-    "windows": {"roots": ["tests"], "markexpr": "not live"}
-  }
-}
+```text
+python -m tools.anti_trick_gate_spec baseline --root . --pyproject pyproject.toml --source src/company_wiki --storage src/company_wiki/catalog_storage
+python -m tools.anti_trick_gate_spec scan --root . --pyproject pyproject.toml --source src/company_wiki --storage src/company_wiki/catalog_storage --baseline ratchet_baseline.json --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14
+python -m tools.anti_trick_gate_spec baseline-diff --old prev_baseline.json --new ratchet_baseline.json --root .
 ```
 
-From the repository root on each required OS, collect the entire admitted suite. Use the same owner policy in the actual jobs. Supply the job's full Git revision. The first two commands show the Windows marker. For Linux use the expression from the Linux policy above. Multiple execution shards may contribute to each platform.
+Key v2 rules and controls:
+- **`AT-00`**: Emits `scanner-blind-zero-internal-edges` whenever `len(files) >= 3` and `internal_import_edges == 0` unless `--allow-zero-internal-edges` is explicitly passed.
+- **`AT-01` & `baseline-diff`**: Monotonic `cycle_node_count` and `cycle_edge_count` (plus no newly introduced cycle nodes), allowing large SCC splits (e.g. 22 -> 13 + 6) without inflating the baseline while forbidding silent count inflation, renamed waivers, or vanishing on-disk `source_files`.
+- **`--no-slack` & `--zero-rule`**: Fails if any `saved_count > actual_count` (`slack_findings`), if `set(files) != set(baseline["source_files"])` (`unregistered_sources` / `stale_baseline_sources`), or if any `--zero-rule` rule has current findings regardless of baseline.
+- **`AT-11` v2**: CFG/multi-line broad `except Exception`/`BaseException`/bare `except:` without `raise` or recognized diagnostic sink (`logger.*`, `logging.*`, `sys.stderr.write`, `--log-sink`) -> `silent-except-broad`; logging/storage `except OSError/PermissionError: pass` -> `silent-except-io`; `# intentional-fallback: <reason>` exempts `AT-11` but records `AT-10:intentional-fallback`; `asyncio.gather(..., return_exceptions=True)` without exception check or log sink -> `unhandled-gather-exceptions`; any `print(...)` on `--machine-entry` without `file=sys.stderr` or `# protocol-stdout:` -> `machine-entry-stdout-print`.
+- **`AT-13`**: `logger-propagate-false` (outside restoring `try...finally`), `unrooted-logger`, `stdout-log-handler`, `discarded-subprocess-stderr`, `silenced-log-failure` (`warn_on_stderr=False`, `warn_on_failure=False`, or discarded `--log-writer-bool` return).
+- **`AT-14`**: Parses `[project.scripts]`, `[project.gui-scripts]`, and all `if __name__ == "__main__":` blocks; asserts 100% call `--bootstrap-fn` unless listed in ratcheted `--legacy-entry-allowlist`.
+- **Backward compatibility**: Reading `s6-static-baseline/1`, `s6-pytest-evidence/2`, and `s6-test-policy/1` remains supported; legacy Python callers invoking `static_scan.scan(root, sources, storage)` without v2 keyword parameters stay compatible with v1 baselines while `scan_v2(...)`, `scan(..., ruleset="2")`, and all CLI commands run full v2.
+
+## 3. Pytest execution & repo-wide test asset audit (`AT-12` v2)
+
+`pytest_probe.py` emits `s6-pytest-evidence/3` including `runtime_skips`. `coverage --repo-root .` supports `s6-test-policy/2` (and v1) to detect evacuated test directories (`AT-12:evacuated-test-dir:<dir>`), enforce `excluded_test_dirs` `max_files`, enforce `allowed_exclude_markers` (`live`, `manual_paid`) + AST-counted `legacy_marker_caps`, and enforce per-platform `max_runtime_skips`.
 
 ```text
 python -m pytest -p tools.anti_trick_gate_spec.pytest_probe --s6-revision FULL_SHA --s6-evidence collected.json --collect-only -m "not live" tests/
 python -m pytest -p tools.anti_trick_gate_spec.pytest_probe --s6-revision FULL_SHA --s6-evidence executed.json -m "not live" tests/
-python -m tools.anti_trick_gate_spec coverage --revision FULL_SHA --policy test_policy.json --platform linux --platform windows linux-collected.json linux-executed.json windows-collected.json windows-executed.json
+python -m tools.anti_trick_gate_spec coverage --revision FULL_SHA --repo-root . --policy test_policy.json --platform linux --platform windows linux-collected.json linux-executed.json windows-collected.json windows-executed.json
 ```
 
-Run coverage after gathering platform-specific artifacts. The expected inventory must match the independently reviewed roots and marker expression. An individual node selector, additional keyword or deselection filter, changed working directory, or ignored path invalidates a purported full inventory. Use the repository’s auto-discovered pytest configuration for collection. Explicit alternate configuration files, collection-related INI overrides such as `python_functions`, and disabled built-in test collectors invalidate the inventory. Reporting-only options such as `console_output_style` are supported. A skipped case supplies no execution credit. Coverage complements the regular test exit status. For conditional native-only cases collect with the owner's explicit platform policy so the expected set includes the cases applicable to that OS. Missing manifests, missing platforms and incomplete node sets remain distinct failures. Use a fresh evidence output path for each invocation.
+## 4. CI / local-release contract check (`ci-contract`)
 
-## Prove behavior at the boundary
+```text
+python -m tools.anti_trick_gate_spec ci-contract --root . --config ci_contract.json
+```
 
-| Check | Owner fixture |
-|---|---|
-| B-01 | Run a new Python process with the repository's actual lower-layer entrypoint. Wrap imports and a real operation in `block_imports` and supply the forbidden prefixes. Include a negative control whose forbidden import demonstrably triggers the finder. |
-| B-02 | Inject a `protocol_double` containing only the used methods into the actual consumer. Assert public inputs, output and side effects. An attempted internal read should fail against the fixture. |
-| B-03 | Build a wheel using local build dependencies and `pip wheel --no-deps --no-build-isolation --no-index`. Create a clean venv and install from an offline wheelhouse. In an empty temporary cwd with PYTHONPATH removed, execute installed entrypoints with help and an offline contract request. Verify callable results and package data and remove the scratch directory. |
-| B-04 | Run the owner's real CLI using an isolated state directory and a local-provider stub. Use synthetic credentials and verify sanitized durable records, correct fallback behavior on unwritable storage, and preservation of stdout and structured stderr. Force-stop before and after dispatch, cold-read the original job from a new process and call `check_recovery` on the observed fixture counters. Verify the native Windows process tree did not create a visible console and test permitted special paths and concurrent writes. |
+Verifies full `ruff check` (rejects `--select E9`), `compileall -q`, `mypy` (rejects `follow_imports = "skip"` / `silent`), independent `scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14`, compliance suites, dual-platform `pytest_probe` + `coverage --repo-root .`, and zero stale pinned neighbor SHAs.
 
-Use an allowlisted, fixture-only test environment and native launcher with redirected streams. Native Windows jobs should test the actual spawning entrypoint and descendants. Report the actual commands, test revision and scenario results at acceptance.
+## 5. Compliance suites & B-01..B-04 physical fixtures
 
-## Check review receipt provenance
+- **`compliance_redaction.py`**: `REDACTION_VECTORS` (`V01`–`V32`), `BENIGN_CASES` (`B01`–`B04`), `evaluate_redaction_compliance(redact_fn)`, `assert_redaction_compliance(redact_fn)`.
+- **`compliance_rollover.py`**: `check_r01_windows_shared_read_lock`, `check_r02_transient_vs_permanent_error`, `check_r03_fsync_and_partial_jsonl_recovery`, `check_r04_multiprocess_rotation_race`, `check_r05_dual_readonly_fault`, and `assert_rollover_durability(...)`.
+- **`fixtures.py`**: `block_imports`, `protocol_double`, `check_recovery`, `assert_no_new_console_windows` (Win32 `EnumWindows` + descendant PID tree), `run_multiprocess_rotation_race`, `run_dual_readonly_fault`, and `LocalLoopbackStub`.
+
+## 6. Check review receipt provenance
 
 ```text
 python -m tools.anti_trick_gate_spec review --revision FULL_SHA --root . review_receipt.json
+python -m tools.anti_trick_gate_spec review --revision FULL_SHA --root . --gate-evidence runtime_gate_evidence.json --gate-ledger docs/plans/ecosystem-quality-audit-2026-11-27/p3-runtime-gate-relaxation.md review_receipt.json
 ```
-
-The command checks the governance receipt shape and binds the stated version to the requested SHA. It verifies supplied file digests against an explicit checkout when requested. The reviewer still owns the adjudication and the real behavior evidence.
