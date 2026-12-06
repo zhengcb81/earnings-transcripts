@@ -29,7 +29,10 @@ _FOLD = r"(?:[ \t]|\\[rnt]|\r?\n(?=[ \t]))+"
 _FOLD_OPT = r"(?:[ \t]|\\[rnt]|\r?\n(?=[ \t]))*"
 # Continuation lines of a folded HTTP header value (unindented lines stop).
 _CONTINUATION = r"(?:[ \t]*\r?\n[ \t]+[^\r\n\"'<>}]*(?:\r?\n[ \t]+[^\r\n\"'<>}]*)*)?"
-_QUOTED_VALUE = r"(?P<quote>[\"'])(?P<qval>(?:\\.|[^\"'\\])*)(?P=quote)"
+# Split double-quoted and single-quoted branches so mixed-quote values (e.g.
+# "don't_leak" or 'pa"ss') match cleanly without backtracking.
+_QUOTED_VALUE = r'(?:"(?P<dqval>(?:\\.|[^"\\])*)"|\'(?P<sqval>(?:\\.|[^\'\\])*)\')'
+_QUOTED_INLINE = r'(?:"(?P<dqval>(?:\\.|[^"\\\r\n])*)"|\'(?P<sqval>(?:\\.|[^\'\\\r\n])*)\')'
 _REDACTED_LITERAL = r"\[REDACTED\](?=$|[\s&,;<>\"'\}\]])"
 
 # Explicit Authorization / Proxy-Authorization headers (quoted JSON/dict or raw/folded header).
@@ -41,10 +44,10 @@ _AUTH_HEADER = re.compile(
     r"(?i)(?<![A-Za-z0-9_-])(?P<hdr>(?:proxy-)?authorization)[ \t]*:"
     r"(?P<sep>%s)"
     r"(?:(?P<scheme>%s)(?P<sep2>%s))?"
-    r"(?:(?P<quote>[\"'])(?P<qval>[^\"'\r\n]*)(?P=quote)"
+    r"(?:%s"
     r"|(?P<secret>%s|[^\s,;\"'<>}\]]+))"
     r"(?P<tail>%s)"
-    % (_FOLD_OPT, _AUTH_SCHEMES, _FOLD, _REDACTED_LITERAL, _CONTINUATION)
+    % (_FOLD_OPT, _AUTH_SCHEMES, _FOLD, _QUOTED_INLINE, _REDACTED_LITERAL, _CONTINUATION)
 )
 # Bare scheme credentials (without an Authorization: header); filtered by shape
 # so ordinary English prose like "Basic Understanding" or "Basic EPS_2026" survives.
@@ -59,9 +62,13 @@ _COOKIE_QUOTED = re.compile(
     r"(?i)(?<![A-Za-z0-9_-])(?P<head>(?:set-cookie|cookie)[\"'][ \t\r\n]*:[ \t\r\n]*)"
     + _QUOTED_VALUE
 )
+# Linear-time Cookie/Set-Cookie header prefix matcher: matches only the header
+# name, colon, and optional HTTP/repr fold whitespace so `_redact_cookie_headers`
+# can scan the header body in a single O(N) pass, bounding JSON/Python embedded
+# cookies at their closing quote while redacting RFC 6265 quoted & folded raw
+# HTTP cookie headers without backtracking.
 _COOKIE_HEADER = re.compile(
-    r"(?i)(?<![A-Za-z0-9_-])(?P<head>(?:set-cookie|cookie)[ \t]*:[ \t]*)"
-    r"(?:\[REDACTED\](?=$|[\r\n\"'}])|[^\r\n\"'}]+(?:\r?\n[ \t]+[^\r\n\"'}]*)*)"
+    r"(?i)(?<![A-Za-z0-9_-])(?:set-cookie|cookie)[ \t]*:" + _FOLD_OPT
 )
 _USERINFO = re.compile(
     r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,15}://)([^/@\s\"'<>]+)@"
@@ -124,11 +131,24 @@ def _credential_shaped(token: str, *, scheme: str = "") -> bool:
     return _case_transitions(token) >= 2
 
 
+def _matched_quoted(match: re.Match[str]) -> tuple[str, str] | None:
+    dqval = match.group("dqval")
+    if dqval is not None:
+        return '"', dqval
+    sqval = match.group("sqval")
+    if sqval is not None:
+        return "'", sqval
+    return None
+
+
 def _redact_quoted_mapping(match: re.Match[str]) -> str:
-    val = match.group("qval")
+    quoted = _matched_quoted(match)
+    if quoted is None:
+        return match.group(0)
+    quote, val = quoted
     if not val.strip():
         return match.group(0)
-    return f"{match.group('head')}{match.group('quote')}[REDACTED]{match.group('quote')}"
+    return f"{match.group('head')}{quote}[REDACTED]{quote}"
 
 
 def _redact_auth_header(match: re.Match[str]) -> str:
@@ -136,9 +156,9 @@ def _redact_auth_header(match: re.Match[str]) -> str:
     scheme = match.group("scheme")
     if scheme is not None:
         head = f"{head}{scheme}{match.group('sep2')}"
-    quote = match.group("quote")
-    if quote is not None:
-        qval = match.group("qval")
+    quoted = _matched_quoted(match)
+    if quoted is not None:
+        quote, qval = quoted
         if not qval.strip():
             return match.group(0)
         return f"{head}{quote}[REDACTED]{quote}"
@@ -156,10 +176,84 @@ def _redact_bare_auth(match: re.Match[str]) -> str:
     return f"{scheme}{match.group('fold')}[REDACTED]"
 
 
+def _scan_cookie_body_end(value: str, start: int, enclosing_quote: str | None) -> int:
+    """Return the exclusive end index of a Cookie/Set-Cookie header body."""
+    length = len(value)
+    idx = start
+    while idx < length:
+        ch = value[idx]
+        if enclosing_quote is not None:
+            if ch == "\\" and idx + 1 < length:
+                idx += 2
+                continue
+            if ch == enclosing_quote:
+                break
+        if ch in ("\r", "\n"):
+            next_idx = (
+                idx + 2
+                if ch == "\r" and idx + 1 < length and value[idx + 1] == "\n"
+                else idx + 1
+            )
+            if next_idx < length and value[next_idx] in (" ", "\t"):
+                idx = next_idx + 1
+                continue
+            break
+        idx += 1
+    return idx
+
+
+def _redact_cookie_headers(value: str) -> str:
+    """Redact raw/folded HTTP Cookie headers (including RFC 6265 quoted values)
+    while respecting enclosing JSON/Python string quote boundaries in O(N) time."""
+    match = _COOKIE_HEADER.search(value)
+    if match is None:
+        return value
+    out: list[str] = []
+    last_end = 0
+    cursor = 0
+    in_quote: str | None = None
+
+    def _advance_quote_state(target: int) -> None:
+        nonlocal cursor, in_quote
+        while cursor < target:
+            ch = value[cursor]
+            if ch in ("\r", "\n"):
+                in_quote = None
+                cursor += 1
+            elif in_quote is None:
+                if ch == '"':
+                    in_quote = '"'
+                elif ch == "'" and (cursor == 0 or not value[cursor - 1].isalnum()):
+                    in_quote = "'"
+                cursor += 1
+            else:
+                if ch == "\\" and cursor + 1 < target:
+                    cursor += 2
+                elif ch == in_quote:
+                    in_quote = None
+                    cursor += 1
+                else:
+                    cursor += 1
+
+    while match is not None:
+        start = match.start()
+        body_start = match.end()
+        _advance_quote_state(start)
+        body_end = _scan_cookie_body_end(value, body_start, in_quote)
+        out.append(value[last_end:body_start])
+        if body_end > body_start:
+            out.append("[REDACTED]")
+        last_end = body_end
+        cursor = body_end
+        match = _COOKIE_HEADER.search(value, body_end)
+    out.append(value[last_end:])
+    return "".join(out)
+
+
 def _redact_kv(match: re.Match[str]) -> str:
-    quote = match.group("quote")
-    if quote is not None:
-        qval = match.group("qval")
+    quoted = _matched_quoted(match)
+    if quoted is not None:
+        quote, qval = quoted
         if not qval:
             return match.group(0)
         return f"{match.group('head')}{quote}[REDACTED]{quote}"
@@ -171,7 +265,7 @@ def redact_text(value: str) -> str:
     value = _AUTH_HEADER.sub(_redact_auth_header, value)
     value = _BARE_AUTH.sub(_redact_bare_auth, value)
     value = _COOKIE_QUOTED.sub(_redact_quoted_mapping, value)
-    value = _COOKIE_HEADER.sub(r"\g<head>[REDACTED]", value)
+    value = _redact_cookie_headers(value)
     value = _USERINFO.sub(r"\1[REDACTED]@", value)
     value = _CREDENTIAL.sub(_redact_kv, value)
     value = _CLI_SECRET.sub(_redact_kv, value)

@@ -15,8 +15,6 @@ occurrence log beside it.
 
 from __future__ import annotations
 
-import argparse
-from collections.abc import Callable
 import json
 import re
 import sys
@@ -35,31 +33,13 @@ else:
             diagnostic_argument_parser,
         )
     except ModuleNotFoundError:
-        try:
-            from src.earnings_transcripts.observability.cli_bootstrap import (
-                bootstrap_entry,
-                diagnostic_argument_parser,
-            )
-        except ModuleNotFoundError:
-            def diagnostic_argument_parser(*, description: str) -> argparse.ArgumentParser:
-                return argparse.ArgumentParser(description=description)
-
-            def bootstrap_entry(
-                entry: str,
-                runner: Callable[[], int],
-                *,
-                owner: bool = False,
-                source_file: str | None = None,
-            ) -> int:
-                del owner, source_file
-                try:
-                    return runner()
-                except (KeyboardInterrupt, SystemExit):
-                    raise
-                except Exception as error:
-                    if sys.stderr is not None:
-                        sys.stderr.write(f"error: {entry}: {type(error).__name__}\n")
-                    return 1
+        _repo_root = str(Path(__file__).resolve().parents[1])
+        if _repo_root not in sys.path:
+            sys.path.append(_repo_root)
+        from src.earnings_transcripts.observability.cli_bootstrap import (
+            bootstrap_entry,
+            diagnostic_argument_parser,
+        )
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CARDS_DIR = ROOT / "docs" / "plans" / "feedback-loop-2026-11-17" / "issues"
