@@ -3,7 +3,7 @@
   "repo": "earnings-transcripts",
   "branch": "codex/p3-r08-et-20261205",
   "base_sha": "c02cba861eeea2e2a6063dac6c31f0717430fd2f",
-  "source_sha": "83cd3b598a98828643a140e064a7c9c39ce458fb",
+  "source_sha": "4eae6c4cb6d4c608d145b3ebecbe25949ace5c40",
   "spec_version": "2.0.0",
   "spec_manifest_sha256": "97a3f0ffdef28c00dbe31bf72bd962e4eda151197dd83c2aa25fa476bdfbbbd6",
   "metrics": {
