@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 
+from ..contracts.config_schema import ETSettings
 from ..observability.runtime_logging import EntryDiagnostics, configure_run_logging
 
 
@@ -28,6 +29,14 @@ def load_config(config_path: Path | None = None, *, optional: bool = False) -> d
         if optional:
             return {}
         raise
+
+
+def load_settings(
+    config_path: Path | None = None, *, optional: bool = False
+) -> ETSettings:
+    """Load and validate typed ``ETSettings`` while keeping ``load_config`` unchanged."""
+    raw = load_config(config_path, optional=optional)
+    return ETSettings.from_mapping(raw)
 
 
 def get_path(cfg: dict, key: str) -> Path:

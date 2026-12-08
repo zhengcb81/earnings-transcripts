@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
-import re
+from collections.abc import Mapping
 from datetime import datetime
+import re
+from typing import Any
+
+from ..contracts.config_schema import ETSettings, ParserSettings
 
 
 class LineClassifier:
     """根据行内容分类（datetime / participant / header / body）。"""
 
-    def __init__(self, cfg: dict):
-        lc = cfg.get("line_classification", {})
-        self.max_participant = lc.get("max_participant_length", 120)
-        self.max_header = lc.get("max_header_length", 100)
-        keywords = lc.get("header_keywords", [])
+    def __init__(self, cfg: Mapping[str, Any] | ETSettings | ParserSettings):
+        if isinstance(cfg, ETSettings):
+            settings = cfg.parser
+        elif isinstance(cfg, ParserSettings):
+            settings = cfg
+        else:
+            settings = ParserSettings.from_mapping(cfg)
+        self.max_participant = settings.max_participant_length
+        self.max_header = settings.max_header_length
+        keywords = settings.header_keywords
         self.header_pattern = re.compile(
             r"^(" + "|".join(re.escape(k) for k in keywords) + r")",
             re.IGNORECASE

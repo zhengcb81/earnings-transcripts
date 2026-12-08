@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 import sys
 
+from ..storage.atomic_io import create_exclusive_bytes
 from ..storage.config import get_path
 from datetime import datetime
 from ..storage.naming import FileNaming
@@ -227,31 +227,19 @@ def _store_original(
     payload = text.encode("utf-8")
     receipt_bytes = _download_receipt_bytes(cfg, company, transcript, text, payload)
     budget.take_output(len(payload) + len(receipt_bytes))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}"
-    replaced = False
-    try:
-        tmp_path.write_bytes(payload)
-        if path.exists():  # 并发竞态：已有原件绝不覆盖
-            try:
-                existing = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                return ("output_conflict", path)
-            return (_existing_status(cfg, existing, transcript), path)
-        os.replace(tmp_path, path)
-        replaced = True
-        if receipt_bytes:
-            try:
-                write_atomic(receipt_path(path), receipt_bytes)
-            except OSError as exc:
-                log_exception_trace(log, logging.WARNING, "receipt_write_failed", exc)
-        return ("fetched", path)
-    finally:
-        if not replaced and tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError as error:
-                log_exception_trace(log, logging.WARNING, "partial_original_cleanup_failed", error)
+    created = create_exclusive_bytes(path, payload)
+    if not created:  # 并发竞态：已有原件绝不覆盖
+        try:
+            existing = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return ("output_conflict", path)
+        return (_existing_status(cfg, existing, transcript), path)
+    if receipt_bytes:
+        try:
+            write_atomic(receipt_path(path), receipt_bytes)
+        except OSError as exc:
+            log_exception_trace(log, logging.WARNING, "receipt_write_failed", exc)
+    return ("fetched", path)
 
 
 _ENTRY_STATUS_FOR_OUTCOME = {

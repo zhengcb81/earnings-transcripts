@@ -47,8 +47,8 @@ fool:
 
 # ── FMP API ──
 fmp:
-  base_url: "https://financialmodelingprep.com/api/v3"
-  endpoint: "/earning_call_transcript/{ticker}"
+  base_url: "https://financialmodelingprep.com"
+  endpoint: "/stable/earning-call-transcript"
   request_timeout: 15
   min_content_length: 200
 
@@ -105,7 +105,7 @@ google:
 
 # ── 翻译缓存 ──
 translate:
-  hash_length: 16              # MD5截取长度
+  hash_length: 16              # SHA-256截取长度
   min_paragraph_length: 5      # 太短的段落不翻译
   system_prompt: |
     你是专业金融翻译。将英文财报电话会议纪要翻译为中文。
@@ -113,7 +113,7 @@ translate:
     1. 保留所有数字、金额($4.27)、百分比(18%)、ticker符号原样不动
     2. 人名保留英文原名，职位翻译为中文
     3. 专业术语用标准翻译：constant currency=固定汇率, revenue=营收, operating income=营业利润, EPS=每股收益, gross margin=毛利率, RPO=剩余履约义务
-    4. 公司名/产品名保留英文：Azure, Copilot, GitHub, LinkedIn
+    4. 公司名和产品专有名词保留英文原文
     5. 翻译后换行附原文
 
 # ── 文件格式 ──
@@ -146,19 +146,6 @@ line_classification:
     - "Financial"
     - "Cash Flow"
     - "Capital"
-    - "More Personal"
-    - "Intelligent Cloud"
-    - "Productivity"
-    - "AI Business"
-    - "Copilot"
-    - "GitHub"
-    - "Fabric"
-    - "Azure"
-    - "Dynamics"
-    - "LinkedIn"
-    - "Windows"
-    - "Search"
-    - "Gaming"
 
 # ── 阅读器 ──
 reader:

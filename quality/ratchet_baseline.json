@@ -1,5 +1,9 @@
 {
   "constant_shapes": {
+    "src/earnings_transcripts/contracts/config_schema.py:DEFAULT_DEEPSEEK_SETTINGS": "1455b991ce70ff67183cc001c2d4649be63bea255a121588bc97a4add3516560",
+    "src/earnings_transcripts/contracts/config_schema.py:DEFAULT_ET_SETTINGS": "83c555da34259c7fc7a944b88651a3e96d8521bfcc6e0e0333b9799e5d0c7172",
+    "src/earnings_transcripts/contracts/config_schema.py:DEFAULT_MIMO_SETTINGS": "945159d8a606d20eb9d29d9962d9e4a545f2c5e6613af151f7941390beaefce0",
+    "src/earnings_transcripts/contracts/config_schema.py:DEFAULT_MINIMAX_SETTINGS": "1669ab4131b929035e62ba82ae0522e1dbebabc64fcf9f06c9c334f2412e7ebc",
     "src/earnings_transcripts/contracts/transcript_preflight.py:_FMP_RECORD_KEY": "327bb4348e27cae1e4cee8e2bcdeef5cc498ec73d750e0ce00bc70552a287e9d",
     "src/earnings_transcripts/contracts/transcript_preflight.py:_TICKER_RE": "8f8e9a9657355949c8ba42e04a44be389b3870bf0a788f70a1ec48410e6e99b8",
     "src/earnings_transcripts/contracts/transcript_provider_settings.py:DEFAULT_PROVIDER_SETTINGS": "b609ba70aa859d5fb8f81348207de39b8d5ae775715d880e8f02bc01a863da57",
@@ -66,6 +70,8 @@
     "src/earnings_transcripts/runtime/transcript_batch_policy.py:_FISCAL_LABEL_RE": "688448e006874af0424df9802e2000e7da73ae1bffec920d1560b643a93dc4f8",
     "src/earnings_transcripts/runtime/transcript_batch_policy.py:_PARSE_STAGE_REASONS": "449c137ee2758d22d89960ea561652c64175d1f19405322667bba735b471afb0",
     "src/earnings_transcripts/runtime/transcript_batch_policy.py:_PERIOD_TOKEN_RE": "647808e4976241550b3ae6802ec8b6ab545a64ffacaaabca4eba724e610ebc75",
+    "src/earnings_transcripts/storage/atomic_io.py:_HARDLINK_UNSUPPORTED_ERRNOS": "bba3ccd584f2ac17e1e5ab7795f79ce22a7008f7908c2e3de6db9d996d1d3389",
+    "src/earnings_transcripts/storage/atomic_io.py:_WINDOWS_TRANSIENT_WINERRORS": "7c92095c18bf640d7c7facb5113338853ad176723ea399e1862d3eeabc482410",
     "src/earnings_transcripts/storage/legacy_projection_comparison.py:_STRING_TYPES": "fa5a26b4978232403ed044607fa259cbcefb00a1ce4a83dbb1a47a4b929acfad",
     "src/earnings_transcripts/storage/lock.py:_HOLDER_PID_RE": "c4ddd8c4f75db0412f7cc231535e141587e360d821712b0d70e0116861df2ac6",
     "src/earnings_transcripts/storage/transcript_artifact.py:FAILURE_OUTCOMES": "e8b988f8800c7f5332f9063d558a635054781ea788702d4500e7d70934b639b4",
@@ -80,7 +86,7 @@
     "scc_count": 0
   },
   "findings": [],
-  "internal_import_edges": 244,
+  "internal_import_edges": 262,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "eval_translation.py",
@@ -100,6 +106,7 @@
     "src/earnings_transcripts/cli/tool_cli.py",
     "src/earnings_transcripts/cli/translate_cli.py",
     "src/earnings_transcripts/contracts/__init__.py",
+    "src/earnings_transcripts/contracts/config_schema.py",
     "src/earnings_transcripts/contracts/retrieval_budget.py",
     "src/earnings_transcripts/contracts/retrieval_protocol.py",
     "src/earnings_transcripts/contracts/transcript_contracts.py",
@@ -144,9 +151,11 @@
     "src/earnings_transcripts/runtime/transcript_interleaving.py",
     "src/earnings_transcripts/runtime/worker.py",
     "src/earnings_transcripts/storage/__init__.py",
+    "src/earnings_transcripts/storage/atomic_io.py",
     "src/earnings_transcripts/storage/cache.py",
     "src/earnings_transcripts/storage/common.py",
     "src/earnings_transcripts/storage/config.py",
+    "src/earnings_transcripts/storage/json_io.py",
     "src/earnings_transcripts/storage/legacy_projection_comparison.py",
     "src/earnings_transcripts/storage/lock.py",
     "src/earnings_transcripts/storage/naming.py",

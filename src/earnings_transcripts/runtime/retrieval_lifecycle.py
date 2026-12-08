@@ -123,6 +123,9 @@ def _remove_staged_files(request_path: Path) -> str | None:
             return "unverified_workdir"
         for name in _WORK_FILES:
             (workdir / name).unlink(missing_ok=True)
+        for prefix in (f".{RESULT_FILENAME}.tmp-", f".{WORKER_ERROR_FILENAME}.tmp-"):
+            for staged in workdir.glob(f"{prefix}*.tmp"):
+                staged.unlink(missing_ok=True)
         workdir.rmdir()
     except FileNotFoundError:
         return None

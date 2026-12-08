@@ -12,8 +12,10 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
+from ..contracts.config_schema import DEFAULT_ET_SETTINGS, FMPSettings
 from ..contracts.transcript_contracts import FMP_ALLOWED_HOST, FMP_RECORD_KEY_PREFIX, MAX_FMP_RESPONSE_BYTES
 from ..contracts.transcript_preflight import build_result, is_valid_ticker
+from ..storage.json_io import loads_strict_json
 from .transcript_provider_transport import (
     _DeadlineExceeded,
     _PayloadTooLarge,
@@ -29,6 +31,7 @@ from .transcript_provider_transport import (
 
 #: ET-G04: a same-host redirect may be followed, but only a few hops.
 _FMP_REDIRECT_LIMIT = 4
+FMP_TRANSCRIPT_URL = DEFAULT_ET_SETTINGS.fmp.transcript_url
 
 
 def _check_fmp_location(url: str) -> str:
@@ -62,8 +65,10 @@ def _read_fmp_payload(
     normalized: dict[str, Any],
     deadline: float,
     api_key: str,
+    *,
+    fmp_settings: FMPSettings = DEFAULT_ET_SETTINGS.fmp,
 ) -> tuple[bytes, str]:
-    url = f"https://{FMP_ALLOWED_HOST}/stable/earning-call-transcript"
+    url = fmp_settings.transcript_url
     _check_fmp_location(url)
     params: dict[str, Any] | None = {
         "symbol": normalized["ticker"],
@@ -167,21 +172,11 @@ def _decoded_string_exposed(value: Any, credential: str) -> bool:
 
 def _credential_checked_json(payload: bytes, credential: str) -> Any:
     """Check every decoded key/value before duplicate object keys can disappear."""
-    def checked_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        record = {}
-        for name, value in pairs:
-            if credential in name or _decoded_string_exposed(value, credential):
-                raise _ProviderFailure("provider_credentials_leaked")
-            if name in record:
-                raise ValueError("duplicate FMP response field")
-            record[name] = value
-        return record
+    def check_pair(name: str, value: Any) -> None:
+        if credential in name or _decoded_string_exposed(value, credential):
+            raise _ProviderFailure("provider_credentials_leaked")
 
-    def reject_constant(value: str) -> None:
-        raise ValueError("invalid FMP JSON constant")
-
-    decoded = json.loads(payload.decode("utf-8"), object_pairs_hook=checked_pairs,
-                         parse_constant=reject_constant)
+    decoded = loads_strict_json(payload, on_pair=check_pair)
     if _decoded_string_exposed(decoded, credential):
         raise _ProviderFailure("provider_credentials_leaked")
     return decoded
@@ -386,7 +381,7 @@ def fetch_fmp_transcript(
             request_id, "not_found", candidate_count=0, error_code="call_after_as_of", **envelope,
         )
     safe_source_url = (
-        f"https://{FMP_ALLOWED_HOST}/stable/earning-call-transcript"
+        f"{FMP_TRANSCRIPT_URL}"
         f"?symbol={normalized['ticker']}&year={normalized['fiscal_year']}"
         f"&quarter={normalized['fiscal_quarter']}"
     )

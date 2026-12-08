@@ -5,30 +5,12 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 
 from pathlib import Path
+from ..storage.atomic_io import atomic_write_bytes
+from ..storage.json_io import read_jsonl_records as read_jsonl_records
 from .runtime_scope import FEEDBACK_DIR_ENV, default_state_root, state_root
 from typing import Any, Mapping
-
-
-def read_jsonl_records(path: Path) -> list[dict[str, Any]]:
-    """Read complete records over the full journal, including after a torn line."""
-    records: list[dict[str, Any]] = []
-    try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
-            for line in stream:
-                if not line.strip():
-                    continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(record, dict):
-                    records.append(record)
-    except OSError:
-        return []
-    return records
 
 
 def matches_published_bytes(path: Path, expected: bytes) -> bool:
@@ -80,21 +62,5 @@ def encode_records(records: list[Mapping[str, Any]]) -> bytes:
 
 
 def write_atomic(path: Path, payload: bytes) -> None:
-    """Same-directory temporary file, closed, then one atomic replace."""
-    handle_fd, temp_name = tempfile.mkstemp(
-        dir=str(path.parent), prefix="." + path.name + ".", suffix=".tmp"
-    )
-    replaced = False
-    try:
-        with os.fdopen(handle_fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_name, path)
-        replaced = True
-    finally:
-        if not replaced:
-            try:
-                os.unlink(temp_name)
-            except OSError:
-                pass
+    """Same-directory temporary file, fsynced and closed, then one atomic replace."""
+    atomic_write_bytes(path, payload)

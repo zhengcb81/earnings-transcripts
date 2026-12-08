@@ -16,15 +16,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .atomic_io import atomic_write_bytes
+from .json_io import loads_strict_json
 from .parser import extract_body, parse_transcript_header
-
-_log = logging.getLogger(__name__)
 
 RECEIPT_SCHEMA = "et-local-text-receipt/1"
 EXTRACTION_VERSION = "et-store-original/1"
@@ -240,7 +239,7 @@ def parse_receipt(raw: bytes) -> dict:
             "receipt_invalid", f"receipt is not valid UTF-8: {exc}"
         ) from exc
     try:
-        receipt = json.loads(text)
+        receipt = loads_strict_json(text)
     except (ValueError, RecursionError) as exc:
         raise ReceiptError(
             "receipt_invalid", f"receipt is not valid JSON: {exc}"
@@ -346,23 +345,7 @@ def read_receipt(txt_path: Path) -> dict | None:
 
 def write_atomic(path: Path, payload: bytes) -> None:
     """tmp + ``os.replace`` 原子落盘；失败清理临时文件，绝不先删既有文件。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}"
-    replaced = False
-    try:
-        tmp_path.write_bytes(payload)
-        os.replace(tmp_path, path)
-        replaced = True
-    finally:
-        if not replaced and tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError as error:
-                _log.debug(
-                    "temporary artifact cleanup failed (%s)",
-                    type(error).__name__,
-                    exc_info=True,
-                )
+    atomic_write_bytes(path, payload, replace_fn=os.replace)
 
 
 def _receipt_binding_conflict(observation: dict | None, *, ticker: str,

@@ -1,11 +1,22 @@
 """翻译体系：OpenAI 兼容 API 基类、子类、工厂、Google 兜底。"""
 
-import json
-import re
+from collections.abc import Mapping
 import hashlib
+import json
 import logging
+import re
 import time
+from typing import Any
 
+from ..contracts.config_schema import (
+    DEFAULT_DEEPSEEK_SETTINGS,
+    DEFAULT_MIMO_SETTINGS,
+    DEFAULT_MINIMAX_SETTINGS,
+    ETSettings,
+    GoogleTranslateSettings,
+    LLMBackendSettings,
+    TranslateSettings,
+)
 from ..storage.config import get_path
 from ..storage.cache import JsonCache
 from ..observability.retrieval_diagnostics import exception_trace, log_exception_trace
@@ -21,30 +32,54 @@ class OpenAITranslator:
     _json_key_prefix: str = ""
     _default_base_url: str = ""
     _default_model: str = ""
+    _default_settings: LLMBackendSettings | None = None
 
     def __init__(self, cfg: dict):
         section = cfg.get(self._config_key, {})
         # 兼容 config.json 格式
-        json_cfg = {}
+        json_cfg: dict[str, Any] = {}
         json_path = get_path(cfg, "config_json")
         if json_path.exists():
             try:
-                json_cfg = json.loads(json_path.read_text(encoding="utf-8"))
+                loaded = json.loads(json_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    json_cfg = loaded
             except (json.JSONDecodeError, OSError):
                 pass
 
         prefix = self._json_key_prefix
         self.api_key = json_cfg.get(f"{prefix}_api_key", "")
-        self.base_url = json_cfg.get(f"{prefix}_base_url", section.get("base_url", self._default_base_url))
-        self.model = json_cfg.get(f"{prefix}_model", section.get("model", self._default_model))
-        self.max_tokens = section.get("max_tokens", 4000)
-        self.temperature = section.get("temperature", 0.1)
-        self.system_prompt = section.get("system_prompt", "") or cfg.get("translate", {}).get("system_prompt", "")
+        merged = dict(section) if isinstance(section, Mapping) else {}
+        if f"{prefix}_base_url" in json_cfg:
+            merged["base_url"] = json_cfg[f"{prefix}_base_url"]
+        if f"{prefix}_model" in json_cfg:
+            merged["model"] = json_cfg[f"{prefix}_model"]
+
+        defaults = self._default_settings
+        if defaults is None:
+            defaults = LLMBackendSettings(
+                name=self._backend_name or self._config_key or "llm",
+                base_url=self._default_base_url,
+                model=self._default_model,
+            )
+        settings = LLMBackendSettings.from_mapping(merged, defaults=defaults)
+        translate_section = cfg.get("translate", {})
+        fallback_prompt = (
+            translate_section.get("system_prompt", "")
+            if isinstance(translate_section, Mapping)
+            else ""
+        )
+
+        self.base_url = settings.base_url
+        self.model = settings.model
+        self.max_tokens = settings.max_tokens
+        self.temperature = settings.temperature
+        self.system_prompt = settings.system_prompt or fallback_prompt
         if not self.system_prompt:
             raise ValueError(f"system_prompt 未配置：请在 config.yaml 的 {self._config_key} 或 translate 段落中设置")
-        self.user_prompt_tpl = section.get("user_prompt_template", "翻译为中文：\n\n{text}")
-        self.availability_prompt = section.get("availability_prompt", "Say OK")
-        self.test_tokens = section.get("availability_test_tokens", 5)
+        self.user_prompt_tpl = settings.user_prompt_template
+        self.availability_prompt = settings.availability_prompt
+        self.test_tokens = settings.availability_test_tokens
         self._client = None
 
     @property
@@ -97,20 +132,22 @@ _OpenAITranslator = OpenAITranslator  # Compatibility for existing callers of th
 
 class MiMoTranslator(OpenAITranslator):
     """小米 MiMo LLM 翻译。"""
-    _backend_name = "mimo"
-    _config_key = "mimo"
-    _json_key_prefix = "mimo"
-    _default_base_url = "https://token-plan-cn.xiaomimimo.com/v1"
-    _default_model = "mimo-v2.5-pro"
+    _backend_name = DEFAULT_MIMO_SETTINGS.name
+    _config_key = DEFAULT_MIMO_SETTINGS.name
+    _json_key_prefix = DEFAULT_MIMO_SETTINGS.name
+    _default_base_url = DEFAULT_MIMO_SETTINGS.base_url
+    _default_model = DEFAULT_MIMO_SETTINGS.model
+    _default_settings = DEFAULT_MIMO_SETTINGS
 
 
 class MiniMaxTranslator(OpenAITranslator):
     """MiniMax LLM 翻译。"""
-    _backend_name = "minimax"
-    _config_key = "minimax"
-    _json_key_prefix = "minimax"
-    _default_base_url = "https://api.minimaxi.com/v1"
-    _default_model = "MiniMax-M3"
+    _backend_name = DEFAULT_MINIMAX_SETTINGS.name
+    _config_key = DEFAULT_MINIMAX_SETTINGS.name
+    _json_key_prefix = DEFAULT_MINIMAX_SETTINGS.name
+    _default_base_url = DEFAULT_MINIMAX_SETTINGS.base_url
+    _default_model = DEFAULT_MINIMAX_SETTINGS.model
+    _default_settings = DEFAULT_MINIMAX_SETTINGS
 
     def _postprocess(self, text: str) -> str:
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
@@ -119,11 +156,12 @@ class MiniMaxTranslator(OpenAITranslator):
 
 class DeepSeekTranslator(OpenAITranslator):
     """DeepSeek LLM 翻译。"""
-    _backend_name = "deepseek"
-    _config_key = "deepseek"
-    _json_key_prefix = "deepseek"
-    _default_base_url = "https://api.deepseek.com"
-    _default_model = "deepseek-v4-flash"
+    _backend_name = DEFAULT_DEEPSEEK_SETTINGS.name
+    _config_key = DEFAULT_DEEPSEEK_SETTINGS.name
+    _json_key_prefix = DEFAULT_DEEPSEEK_SETTINGS.name
+    _default_base_url = DEFAULT_DEEPSEEK_SETTINGS.base_url
+    _default_model = DEFAULT_DEEPSEEK_SETTINGS.model
+    _default_settings = DEFAULT_DEEPSEEK_SETTINGS
 
 
 class TranslatorFactory:
@@ -171,9 +209,10 @@ class GoogleTranslator:
     def __init__(self, cfg: dict):
         from translatepy import Translator
         g = cfg.get("google", {})
+        settings = GoogleTranslateSettings.from_mapping(g if isinstance(g, Mapping) else {})
         self.translator = Translator()
-        self.target = g.get("target_language", "Chinese")
-        self.test_text = g.get("availability_test_text", "test")
+        self.target = settings.target_language
+        self.test_text = settings.availability_test_text
 
     def available(self) -> bool:
         try:
@@ -194,31 +233,48 @@ class GoogleTranslator:
 
 
 def text_hash(text: str, length: int = 16) -> str:
-    """MD5 哈希，截取前 N 位。"""
-    return hashlib.md5(text.strip().encode()).hexdigest()[:length]
+    """SHA-256 哈希，截取前 N 位。"""
+    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()[:length]
+
+
+def legacy_md5_text_hash(text: str, length: int = 16) -> str:
+    """历史 MD5 缓存键（仅用于既有 .translate_cache.json 透明只读兜底）。"""
+    return hashlib.md5(text.strip().encode("utf-8"), usedforsecurity=False).hexdigest()[:length]
 
 
 def translate_paragraphs(
     paragraphs: list[str],
     cache: JsonCache,
     translator,
-    cfg: dict,
+    cfg: Mapping[str, Any] | ETSettings,
     logger: logging.Logger | None = None,
     *, runtime: EntryDiagnostics | None = None,
 ) -> list[str]:
     """
-    翻译段落列表，带缓存。
+    翻译段落列表，带缓存（SHA-256 主键，对历史 MD5 缓存键透明只读回退）。
     返回翻译后的列表（与输入等长）。
     """
-    t_cfg = cfg.get("translate", {})
-    hash_len = t_cfg.get("hash_length", 16)
-    min_len = t_cfg.get("min_paragraph_length", 5)
-    backend_cfg = cfg.get(translator.name, cfg.get("deepseek", {}))
-    g_cfg = cfg.get("google", {})
-    save_interval = backend_cfg.get("cache_save_interval", 10)
-    sleep_llm = backend_cfg.get("sleep_between_calls", 0.3)
-    sleep_g = g_cfg.get("sleep_between_calls", 0.5)
-    sleep = sleep_g if translator.name == "google" else sleep_llm
+    t_settings = (
+        cfg.translate
+        if isinstance(cfg, ETSettings)
+        else TranslateSettings.from_mapping(cfg)
+    )
+    hash_len = t_settings.hash_length
+    min_len = t_settings.min_paragraph_length
+    if translator.name == "google":
+        save_interval = t_settings.deepseek.cache_save_interval
+        sleep = t_settings.google.sleep_between_calls
+    elif translator.name in ("mimo", "minimax", "deepseek"):
+        backend_settings = t_settings.backend(translator.name)
+        save_interval = backend_settings.cache_save_interval
+        sleep = backend_settings.sleep_between_calls
+    else:
+        raw_backend = cfg.get(translator.name, {}) if isinstance(cfg, Mapping) else {}
+        backend_map = raw_backend if isinstance(raw_backend, Mapping) else {}
+        save_interval = backend_map.get(
+            "cache_save_interval", t_settings.deepseek.cache_save_interval
+        )
+        sleep = backend_map.get("sleep_between_calls", t_settings.deepseek.sleep_between_calls)
 
     log = logger or logging.getLogger()
     results = []
@@ -229,6 +285,10 @@ def translate_paragraphs(
         h = text_hash(p, hash_len)
         if h in cache:
             results.append(cache[h])
+            continue
+        legacy_h = legacy_md5_text_hash(p, hash_len)
+        if legacy_h in cache:
+            results.append(cache[legacy_h])
             continue
 
         if len(p.strip()) < min_len:

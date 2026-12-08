@@ -3,25 +3,9 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
-
-def atomic_write_text(path: Path, text: str) -> None:
-    """先写同目录临时文件再原子替换：读者永远看不到半截文件。
-
-    ET-G06: 翻译缓存与 bilingual 原文都可能被两个入口同时写；非原子写会让
-    另一个进程读到半截 JSON 并把它整份覆盖成空。
-    """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    try:
-        temporary.write_text(text, encoding="utf-8")
-        os.replace(temporary, path)
-    finally:
-        if temporary.exists():
-            temporary.unlink(missing_ok=True)
+from .atomic_io import atomic_write_text as atomic_write_text
 
 
 class JsonCache:
