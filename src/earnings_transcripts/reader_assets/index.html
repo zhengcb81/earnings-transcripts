@@ -379,7 +379,7 @@ function renderSplitView(biData) {
     let en = escHtml(pair.en);
     let zh = escHtml(pair.zh);
     const firstLine = pair.en.trim().split('\n')[0];
-    const isHeader = /^(Revenue|Operating|Earnings|Gross|Net|Free Cash|Guidance|Q&A|Question|Call participants|Highlights|Summary|Financial|Cash Flow|Capital|More Personal|Intelligent Cloud|Productivity|AI Business)/i.test(firstLine);
+    const isHeader = /^(Revenue|Operating|Earnings|Gross|Net|Free Cash|Guidance|Q&A|Question|Call participants|Highlights|Summary|Financial|Cash Flow|Capital)/i.test(firstLine);
     const isParticipant = pair.en.includes('—') && pair.en.length < 120;
     const isDatetime = /^\w+,\s+\w+\.\s+\d+/.test(pair.en.trim()) || /^\d{1,2}:\d{2}/.test(pair.en.trim());
 

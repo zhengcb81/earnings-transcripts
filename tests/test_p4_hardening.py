@@ -16,6 +16,7 @@ import errno
 import hashlib
 import importlib.util
 import io
+import json
 import math
 import os
 from pathlib import Path
@@ -28,10 +29,12 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.earnings_transcripts import reader_assets  # noqa: E402
 from src.earnings_transcripts.cli import feedback_cli  # noqa: E402
 from src.earnings_transcripts.contracts.config_schema import (  # noqa: E402
     ETSettings,
     FMPSettings,
+    FoolSettings,
     LLMBackendSettings,
     ParserSettings,
     TranslateSettings,
@@ -116,6 +119,36 @@ def test_et_settings_validates_fmp_llm_and_parser_fields() -> None:
 
     with pytest.raises(ValueError, match="https"):
         FMPSettings(base_url="http://financialmodelingprep.com")
+
+    with pytest.raises(ValueError, match="query"):
+        FMPSettings(base_url="https://financialmodelingprep.com?apikey=bad")
+
+    with pytest.raises(ValueError, match="params"):
+        FMPSettings(base_url="https://financialmodelingprep.com/stable;p=1")
+
+    with pytest.raises(ValueError, match=r"\.\."):
+        FMPSettings(base_url="https://financialmodelingprep.com/stable/../v3")
+
+    with pytest.raises(ValueError, match="port"):
+        FMPSettings(base_url="https://financialmodelingprep.com:notaport")
+
+    with pytest.raises(ValueError, match="port"):
+        FMPSettings(base_url="https://financialmodelingprep.com:99999")
+
+    with pytest.raises(ValueError, match="host"):
+        FoolSettings(quote_url="https://www.fool.com:8443/quote/{exchange}/{ticker}/")
+
+    with pytest.raises(ValueError, match="port"):
+        LLMBackendSettings(
+            name="mimo",
+            base_url="https://example.com:99999/v1",
+            model="mimo-v2.5-pro",
+        )
+
+    # Reader template also has zero leftover MSFT segment keywords.
+    reader_html = (Path(reader_assets.__file__).parent / "index.html").read_text(encoding="utf-8")
+    for msft_segment in ("More Personal", "Intelligent Cloud", "Productivity", "AI Business"):
+        assert msft_segment not in reader_html
 
     with pytest.raises(ValueError, match="request_timeout"):
         FMPSettings(request_timeout=0)
@@ -287,6 +320,74 @@ def test_replace_with_windows_retry_propagates_non_transient_immediately(tmp_pat
     assert list(tmp_path.iterdir()) == [target]
 
 
+def test_replace_with_windows_retry_fails_fast_on_directory_winerror5_and_posix_eacces(
+    tmp_path: Path,
+) -> None:
+    # (a) WinError 5 when dst is an existing real directory must fail immediately without sleeping.
+    dir_target = tmp_path / "existing_dir"
+    dir_target.mkdir()
+    dir_attempts = 0
+    dir_sleeps: list[float] = []
+
+    def dir_access_denied(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        nonlocal dir_attempts
+        dir_attempts += 1
+        raise _make_winerror(5, "Access is denied on directory target")
+
+    with pytest.raises(PermissionError):
+        atomic_io.atomic_write_bytes(
+            dir_target,
+            b"payload",
+            max_attempts=5,
+            replace_fn=dir_access_denied,
+            sleep_fn=dir_sleeps.append,
+        )
+    assert dir_attempts == 1
+    assert dir_sleeps == []
+    assert dir_target.is_dir()
+    assert list(tmp_path.iterdir()) == [dir_target]
+
+    # (b) POSIX-style PermissionError(EACCES) without winerror must fail immediately without sleeping.
+    file_target = tmp_path / "readonly.json"
+    file_target.write_bytes(b"original")
+    posix_attempts = 0
+    posix_sleeps: list[float] = []
+
+    def posix_eacces(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        nonlocal posix_attempts
+        posix_attempts += 1
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    with pytest.raises(PermissionError):
+        atomic_io.atomic_write_bytes(
+            file_target,
+            b"updated",
+            max_attempts=5,
+            replace_fn=posix_eacces,
+            sleep_fn=posix_sleeps.append,
+        )
+    assert posix_attempts == 1
+    assert posix_sleeps == []
+    assert file_target.read_bytes() == b"original"
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([dir_target.name, file_target.name])
+
+
+def test_worker_diagnostic_and_feedback_io_do_not_create_missing_parent_dirs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing_workdir = tmp_path / "removed-et-retrieval-dir"
+    request_path = missing_workdir / "request.json"
+    worker._write_error_diagnostic(request_path, "write", None, failure_code="deleted_workdir")
+    assert not missing_workdir.exists()
+    captured = capsys.readouterr()
+    assert "ET worker diagnostic write failed:" in captured.err
+
+    missing_feedback_dir = tmp_path / "missing-feedback-dir"
+    with pytest.raises(FileNotFoundError):
+        transcript_feedback_io.write_atomic(missing_feedback_dir / "obs.jsonl", b"{}\n")
+    assert not missing_feedback_dir.exists()
+
+
 def test_atomic_write_text_uses_fsync_and_unique_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = tmp_path / "cache.json"
     fsync_calls: list[int] = []
@@ -348,6 +449,19 @@ def test_create_exclusive_bytes_fallback_when_hardlinks_unsupported(tmp_path: Pa
     assert atomic_io.create_exclusive_bytes(target, b"other", link_fn=no_hardlinks) is False
     assert target.read_bytes() == b"payload"
     assert list(tmp_path.iterdir()) == [target]
+
+    # WinError 50 (ERROR_NOT_SUPPORTED) on SMB/exFAT/FAT32 must also fall back cleanly.
+    win50_target = tmp_path / "fallback_win50.txt"
+
+    def winerror_50(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        err = OSError(errno.EOPNOTSUPP, "request not supported")
+        setattr(err, "winerror", 50)
+        raise err
+
+    assert atomic_io.create_exclusive_bytes(win50_target, b"win50", link_fn=winerror_50) is True
+    assert win50_target.read_bytes() == b"win50"
+    assert atomic_io.create_exclusive_bytes(win50_target, b"other", link_fn=winerror_50) is False
+    assert win50_target.read_bytes() == b"win50"
 
 
 def test_store_original_toctou_race_preserves_winner_and_reports_conflict_or_reuse(
@@ -440,6 +554,59 @@ def test_fmp_credential_checked_json_uses_strict_loader_and_detects_leak_before_
     with pytest.raises(_ProviderFailure) as exc_info:
         transcript_fmp._credential_checked_json(leaked, secret)
     assert exc_info.value.error_code == "provider_credentials_leaked"
+    # Credential leaked in a LATER key after an EARLIER duplicate key -> leak STILL wins first.
+    leaked_after_dup = (
+        f'[{{"a": 1, "a": 2, "later": "leaked {secret}"}}]'.encode("utf-8")
+    )
+    with pytest.raises(_ProviderFailure) as exc_info_later:
+        transcript_fmp._credential_checked_json(leaked_after_dup, secret)
+    assert exc_info_later.value.error_code == "provider_credentials_leaked"
+
+
+def test_read_jsonl_records_survives_oserror_during_stream_iteration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jsonl_path = tmp_path / "locked.jsonl"
+    jsonl_path.write_text('{"id": 1}\n{"id": 2}\n', encoding="utf-8")
+
+    class FailingStream:
+        def __init__(self, lines: list[str | bytes]) -> None:
+            self._lines = list(lines)
+
+        def __enter__(self) -> FailingStream:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def __iter__(self) -> FailingStream:
+            return self
+
+        def __next__(self) -> str | bytes:
+            if self._lines:
+                return self._lines.pop(0)
+            raise _make_winerror(33, "byte range lock violation during read")
+
+    real_open = Path.open
+
+    def flaky_open(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if self == jsonl_path:
+            if "b" in mode:
+                return FailingStream([b'{"id": 1}\n'])
+            return FailingStream(['{"id": 1}\n'])
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", flaky_open)
+    assert json_io.read_jsonl_records(jsonl_path, ignore_os_errors=True) == [{"id": 1}]
+    assert json_io.read_jsonl_records(
+        jsonl_path, ignore_os_errors=True, encoding_errors="strict"
+    ) == [{"id": 1}]
+    with pytest.raises(PermissionError):
+        json_io.read_jsonl_records(jsonl_path, ignore_os_errors=False)
+    with pytest.raises(PermissionError):
+        json_io.read_jsonl_records(
+            jsonl_path, ignore_os_errors=False, encoding_errors="strict"
+        )
 
 
 def test_read_jsonl_records_and_feedback_consumers_share_strict_loader(
@@ -462,11 +629,21 @@ def test_read_jsonl_records_and_feedback_consumers_share_strict_loader(
     assert records == [{"id": 1, "ok": True}, {"id": 2, "ok": True}]
     assert json_io.damaged_jsonl_lines(jsonl_path) == [3, 4, 5]
 
-    # feedback_cli rejects NaN and duplicate keys on stdin and skips them in sidecars.
+    # feedback_cli directly rejects NaN and duplicate keys on stdin and skips them in sidecars.
     assert list(feedback_cli._rows(jsonl_path)) == records
-    monkeypatch.setattr(sys, "stdin", io.StringIO('{"x": NaN}'))
-    with pytest.raises(ValueError):
-        json_io.load_strict_json(sys.stdin)
+    monkeypatch.setenv("RESEARCH_FEEDBACK_STATE_ROOT", str(tmp_path / "state"))
+    for bad_stdin in ('{"x": NaN}', '{"dup": 1, "dup": 2}'):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(bad_stdin))
+        out_buf = io.StringIO()
+        monkeypatch.setattr(sys, "stdout", out_buf)
+        rc = feedback_cli.main(
+            ["--db", str(tmp_path / "owner.sqlite"), "--sidecar", str(jsonl_path), "reconcile"]
+        )
+        assert rc == 2
+        assert json.loads(out_buf.getvalue()) == {
+            "state": "unknown",
+            "error_type": "ValueError",
+        }
 
     # tools/feedback_issue_cards uses shared json_io without duplicating _read_jsonl.
     spec = importlib.util.spec_from_file_location(

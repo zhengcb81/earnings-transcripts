@@ -7,6 +7,7 @@ import errno
 import logging
 import os
 from pathlib import Path
+import stat
 import tempfile
 import time
 
@@ -38,9 +39,17 @@ def _is_windows_retryable_error(error: OSError) -> bool:
 
 def _is_hardlink_unsupported(error: OSError) -> bool:
     """Return True when the filesystem does not support hard links."""
-    if getattr(error, "winerror", None) == 1:
+    if getattr(error, "winerror", None) in (1, 50):
         return True
     return error.errno in _HARDLINK_UNSUPPORTED_ERRNOS
+
+
+def _is_existing_directory(path: str | os.PathLike[str]) -> bool:
+    """Return True when ``path`` already exists as a real directory."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def _cleanup_temp_file(temp_path: str) -> None:
@@ -57,9 +66,16 @@ def _cleanup_temp_file(temp_path: str) -> None:
         )
 
 
-def _write_temp_file(directory: Path, target_name: str, payload: bytes) -> str:
+def _write_temp_file(
+    directory: Path,
+    target_name: str,
+    payload: bytes,
+    *,
+    mkdir_parents: bool = True,
+) -> str:
     """Create an exclusive same-directory temp file, write payload, flush, and fsync."""
-    directory.mkdir(parents=True, exist_ok=True)
+    if mkdir_parents:
+        directory.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(
         dir=str(directory),
         prefix=f".{target_name}.tmp-",
@@ -108,6 +124,8 @@ def replace_with_windows_retry(
         except OSError as error:
             if not _is_windows_retryable_error(error) or attempt + 1 >= max_attempts:
                 raise
+            if getattr(error, "winerror", None) == 5 and _is_existing_directory(dst):
+                raise
             delay = min(max_delay, base_delay * (2**attempt))
             sleep_fn(delay)
 
@@ -134,6 +152,8 @@ def _link_with_windows_retry(
             raise
         except OSError as error:
             if not _is_windows_retryable_error(error) or attempt + 1 >= max_attempts:
+                raise
+            if getattr(error, "winerror", None) == 5 and _is_existing_directory(dst):
                 raise
             delay = min(max_delay, base_delay * (2**attempt))
             sleep_fn(delay)
@@ -172,6 +192,7 @@ def atomic_write_bytes(
     path: Path | str,
     payload: bytes,
     *,
+    mkdir_parents: bool = True,
     max_attempts: int = _DEFAULT_RETRY_ATTEMPTS,
     base_delay: float = _DEFAULT_RETRY_BASE_DELAY,
     replace_fn: PathReplaceFn | None = None,
@@ -179,7 +200,9 @@ def atomic_write_bytes(
 ) -> None:
     """Write ``payload`` to an exclusive same-directory temp file, fsync, and replace ``path``."""
     target = Path(path)
-    temp_name = _write_temp_file(target.parent, target.name, payload)
+    temp_name = _write_temp_file(
+        target.parent, target.name, payload, mkdir_parents=mkdir_parents
+    )
     replaced = False
     try:
         replace_with_windows_retry(
@@ -201,6 +224,7 @@ def atomic_write_text(
     text: str,
     *,
     encoding: str = "utf-8",
+    mkdir_parents: bool = True,
     max_attempts: int = _DEFAULT_RETRY_ATTEMPTS,
     base_delay: float = _DEFAULT_RETRY_BASE_DELAY,
     replace_fn: PathReplaceFn | None = None,
@@ -210,6 +234,7 @@ def atomic_write_text(
     atomic_write_bytes(
         path,
         text.encode(encoding),
+        mkdir_parents=mkdir_parents,
         max_attempts=max_attempts,
         base_delay=base_delay,
         replace_fn=replace_fn,

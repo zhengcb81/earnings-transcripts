@@ -43,13 +43,9 @@ def loads_strict_json(
         pairs_hook: Callable[[list[tuple[str, Any]]], dict[str, Any]] = unique_json_object
     else:
         def pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-            result: dict[str, Any] = {}
             for key, value in pairs:
                 on_pair(key, value)
-                if key in result:
-                    raise ValueError(f"duplicate JSON key: {key!r}")
-                result[key] = value
-            return result
+            return unique_json_object(pairs)
 
     return json.loads(
         text,
@@ -71,45 +67,36 @@ def iter_jsonl_records(
     encoding_errors: str = "replace",
 ) -> Iterator[dict[str, Any]]:
     """Yield JSON object records from a JSONL file, surviving torn or damaged lines."""
-    if encoding_errors == "strict":
-        try:
-            binary_stream = path.open("rb")
-        except FileNotFoundError:
+    try:
+        if encoding_errors == "strict":
+            with path.open("rb") as binary_stream:
+                for raw_bytes in binary_stream:
+                    if not raw_bytes.strip():
+                        continue
+                    try:
+                        record = loads_strict_json(raw_bytes) if strict else json.loads(raw_bytes)
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(record, dict):
+                        yield record
             return
-        except OSError:
-            if ignore_os_errors:
-                return
-            raise
-        with binary_stream:
-            for raw_bytes in binary_stream:
-                if not raw_bytes.strip():
+
+        with path.open(encoding="utf-8", errors=encoding_errors) as text_stream:
+            for line in text_stream:
+                if not line.strip():
                     continue
                 try:
-                    record = loads_strict_json(raw_bytes) if strict else json.loads(raw_bytes)
+                    record = loads_strict_json(line) if strict else json.loads(line)
                 except (ValueError, RecursionError):
                     continue
                 if isinstance(record, dict):
                     yield record
-        return
-
-    try:
-        text_stream = path.open(encoding="utf-8", errors=encoding_errors)
     except FileNotFoundError:
         return
     except OSError:
         if ignore_os_errors:
             return
         raise
-    with text_stream:
-        for line in text_stream:
-            if not line.strip():
-                continue
-            try:
-                record = loads_strict_json(line) if strict else json.loads(line)
-            except (ValueError, RecursionError):
-                continue
-            if isinstance(record, dict):
-                yield record
 
 
 def read_jsonl_records(

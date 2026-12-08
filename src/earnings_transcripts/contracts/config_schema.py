@@ -83,7 +83,11 @@ def _require_finite_float(
 
 def _validate_http_url(value: str, name: str, *, require_https: bool = False) -> str:
     cleaned = _require_non_empty_str(value, name)
-    parsed = urlparse(cleaned)
+    try:
+        parsed = urlparse(cleaned)
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{name} has an invalid URL or port") from exc
     allowed_schemes = ("https",) if require_https else ("http", "https")
     if parsed.scheme.lower() not in allowed_schemes or not parsed.hostname:
         scheme_msg = "https" if require_https else "http/https"
@@ -107,6 +111,8 @@ class FMPSettings:
         parsed = urlparse(base)
         if parsed.hostname != FMP_ALLOWED_HOST or parsed.port not in (None, 443):
             raise ValueError(f"fmp.base_url host must be {FMP_ALLOWED_HOST}")
+        if parsed.query or parsed.params or ".." in parsed.path:
+            raise ValueError("fmp.base_url must not contain query, params, or '..'")
         if "/api/v3" in parsed.path.lower():
             raise ValueError("fmp.base_url must not use obsolete /api/v3")
         endpoint = _require_str(self.endpoint, "fmp.endpoint").strip()
@@ -162,7 +168,11 @@ class FoolSettings:
     def __post_init__(self) -> None:
         url = _validate_http_url(self.quote_url, "fool.quote_url", require_https=True)
         parsed = urlparse(url)
-        if parsed.hostname is None or parsed.hostname.lower() != ALLOWED_HOST:
+        if (
+            parsed.hostname is None
+            or parsed.hostname.lower() != ALLOWED_HOST
+            or parsed.port not in (None, 443)
+        ):
             raise ValueError(f"fool.quote_url host must be {ALLOWED_HOST}")
         if isinstance(self.exchanges, (str, bytes)) or not isinstance(
             self.exchanges, (tuple, list)

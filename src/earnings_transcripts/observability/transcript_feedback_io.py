@@ -63,4 +63,4 @@ def encode_records(records: list[Mapping[str, Any]]) -> bytes:
 
 def write_atomic(path: Path, payload: bytes) -> None:
     """Same-directory temporary file, fsynced and closed, then one atomic replace."""
-    atomic_write_bytes(path, payload)
+    atomic_write_bytes(path, payload, mkdir_parents=False)
