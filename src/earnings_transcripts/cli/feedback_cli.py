@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+from collections.abc import Iterator
 import sqlite3
 import sys
 from contextlib import closing
@@ -24,27 +24,19 @@ from ..observability.feedback_owner_contract import (
     occurrence_id,
     publication_version,
     terminal_detail,
-    unique_object,
     validate_action,
 )
 from ..observability import transcript_feedback as feedback
 from ..runtime.retrieval_lifecycle import read_history
 from ..observability.runtime_logging import DiagnosticArgumentParser, EntryDiagnostics
 from ..observability.runtime_scope import state_root
+from ..storage.json_io import iter_jsonl_records, load_strict_json, loads_strict_json
 
 
-def _rows(path):
-    try:
-        with path.open("rb") as stream:
-            for line in stream:
-                try:
-                    row = json.loads(line, object_pairs_hook=unique_object)
-                except (ValueError, RecursionError):
-                    continue
-                if isinstance(row, dict):
-                    yield row
-    except FileNotFoundError:
-        return
+def _rows(path: Path) -> Iterator[dict[str, Any]]:
+    return iter_jsonl_records(
+        path, strict=True, ignore_os_errors=False, encoding_errors="strict"
+    )
 
 
 def _finished_detail(path, reference):
@@ -123,7 +115,7 @@ class OwnerRuntime:
         row = connection.execute(
             "SELECT receipt FROM actions WHERE action_id = ?", (key,)
         ).fetchone()
-        return json.loads(row[0]) if row is not None else None
+        return loads_strict_json(row[0]) if row is not None else None
 
     def read(self, key):
         if not is_digest(key) or not self.db.is_file():
@@ -413,7 +405,7 @@ def main(argv=None, *, runtime: EntryDiagnostics):
                         payload = {"publication": publication}
         else:
             payload = owner.dispatch(
-                args.action, json.load(sys.stdin, object_pairs_hook=unique_object)
+                args.action, load_strict_json(sys.stdin)
             )
     except (ValueError, OSError, sqlite3.Error, RecursionError) as error:
         feedback.report_entry_failure("feedback_owner", args.action, error, publish=False, runtime=runtime)

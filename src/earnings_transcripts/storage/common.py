@@ -4,10 +4,12 @@ common.py - 共享模块（re-export 门面）
 """
 
 # 配置加载
+from ..contracts.config_schema import ETSettings as ETSettings
 from .config import (
     get_path as get_path,
     load_companies as load_companies,
     load_config as load_config,
+    load_settings as load_settings,
     setup_logging as setup_logging,
 )
 

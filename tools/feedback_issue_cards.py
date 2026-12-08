@@ -26,11 +26,19 @@ if TYPE_CHECKING:
         bootstrap_entry,
         diagnostic_argument_parser,
     )
+    from earnings_transcripts.storage.json_io import (
+        damaged_jsonl_lines,
+        read_jsonl_records,
+    )
 else:
     try:
         from earnings_transcripts.observability.cli_bootstrap import (
             bootstrap_entry,
             diagnostic_argument_parser,
+        )
+        from earnings_transcripts.storage.json_io import (
+            damaged_jsonl_lines,
+            read_jsonl_records,
         )
     except ModuleNotFoundError:
         _repo_root = str(Path(__file__).resolve().parents[1])
@@ -39,6 +47,10 @@ else:
         from src.earnings_transcripts.observability.cli_bootstrap import (
             bootstrap_entry,
             diagnostic_argument_parser,
+        )
+        from src.earnings_transcripts.storage.json_io import (
+            damaged_jsonl_lines,
+            read_jsonl_records,
         )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,38 +107,6 @@ controlled replay entry never contacts a provider.
 """
 
 __all__ = ["import_observations", "list_cards", "main"]
-
-
-def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    """Read one JSONL file. A damaged line is skipped, never fatal."""
-    if not path.is_file():
-        return []
-    records: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(record, dict):
-            records.append(record)
-    return records
-
-
-def _damaged_lines(path: Path) -> list[int]:
-    """The line numbers of one file that cannot be read as JSON."""
-    if not path.is_file():
-        return []
-    damaged: list[int] = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            json.loads(line)
-        except json.JSONDecodeError:
-            damaged.append(number)
-    return damaged
 
 
 def _occurrence_key(record: dict[str, Any]) -> tuple[str, str, str, str]:
@@ -189,7 +169,7 @@ def import_observations(
     observations_path: Path, *, cards_dir: Path = DEFAULT_CARDS_DIR
 ) -> dict[str, Any]:
     """Attach every adjudicated deviation to its own repository issue card."""
-    records = _read_jsonl(observations_path)
+    records = read_jsonl_records(observations_path)
     deviations = [
         record
         for record in records
@@ -202,7 +182,7 @@ def import_observations(
         "cards": {},
         # A damaged line of one run is its own diagnostic; the other
         # observations of the batch are processed independently.
-        "damaged_lines": _damaged_lines(observations_path),
+        "damaged_lines": damaged_jsonl_lines(observations_path),
     }
     grouped: dict[str, list[dict[str, Any]]] = {}
     for record in deviations:
@@ -212,7 +192,7 @@ def import_observations(
         log_path = _occurrences_path(cards_dir, issue_key)
         known = {
             tuple(record.get("_key", ()))
-            for record in _read_jsonl(log_path)
+            for record in read_jsonl_records(log_path)
             if record.get("_key")
         }
         kept: list[dict[str, Any]] = []
@@ -228,7 +208,7 @@ def import_observations(
         if not kept:
             summary["cards"][issue_key] = {"card": card_path.name, "added": 0}
             continue
-        occurrences = _read_jsonl(log_path)
+        occurrences = read_jsonl_records(log_path)
         with log_path.open("a", encoding="utf-8", newline="\n") as handle:
             for record in kept:
                 entry = dict(record)
@@ -273,7 +253,7 @@ def list_cards(*, cards_dir: Path = DEFAULT_CARDS_DIR) -> list[dict[str, Any]]:
                 "file": path.name,
                 "issue_key": issue_key.group(1) if issue_key else None,
                 "status": status.group(1) if status else None,
-                "occurrences": len(_read_jsonl(_occurrences_path(cards_dir, (issue_key.group(1) if issue_key else "")))),
+                "occurrences": len(read_jsonl_records(_occurrences_path(cards_dir, (issue_key.group(1) if issue_key else "")))),
             }
         )
     return cards

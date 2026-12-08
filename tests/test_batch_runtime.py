@@ -1126,7 +1126,7 @@ def test_temp_file_is_cleaned_when_write_fails(tmp_path, monkeypatch):
     def boom(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(transcript_batch_originals.os, "replace", boom)
+    monkeypatch.setattr(os, "link", boom)
     with pytest.raises(OSError):
         transcript_batch_originals._store_original(
             cfg, fn, ACME,
@@ -1135,7 +1135,7 @@ def test_temp_file_is_cleaned_when_write_fails(tmp_path, monkeypatch):
              "scraped_at": "2026-10-03"},
             out, budget,
         )
-    assert [p.name for p in out.rglob("*.tmp-*")] == []
+    assert [p.name for p in out.rglob("*.tmp*")] == []
     assert not (out / "ACME" / "ACME_Q2_2026_earnings_call.txt").exists()
 
 

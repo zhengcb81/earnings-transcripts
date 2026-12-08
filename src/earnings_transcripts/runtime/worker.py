@@ -36,6 +36,7 @@ from ..contracts.retrieval_protocol import (
 from ..observability.cli_bootstrap import run_worker_entry
 from ..observability.runtime_logging import record_local_failure
 from ..observability.runtime_scope import source_fingerprint
+from ..storage.atomic_io import atomic_write_bytes
 from ..contracts.transcript_provider_settings import ProviderSettings
 
 
@@ -120,9 +121,7 @@ def _write_error_diagnostic(
         payload["failure_code"] = failure_code
     try:
         target = request_path.parent / WORKER_ERROR_FILENAME
-        tmp_path = request_path.parent / f"{WORKER_ERROR_FILENAME}.tmp"
-        tmp_path.write_bytes(json.dumps(payload).encode("utf-8"))
-        os.replace(tmp_path, target)
+        atomic_write_bytes(target, json.dumps(payload).encode("utf-8"), mkdir_parents=False)
     except OSError as exc:
         # The supervisor consumes only this known exception category from its
         # private pipe. No path, message, provider data or credential follows.
@@ -222,9 +221,7 @@ def run_worker(argv: list[str], *, open_session: Callable[[Path], Any] | None = 
             return failing(2, "result_transfer_limit")
         phase[0] = "write"
         result_path = request_path.parent / RESULT_FILENAME
-        tmp_path = request_path.parent / f"{RESULT_FILENAME}.tmp"
-        tmp_path.write_bytes(data)
-        os.replace(tmp_path, result_path)
+        atomic_write_bytes(result_path, data, mkdir_parents=False)
         return 0
     except (KeyboardInterrupt, SystemExit) as exc:
         _write_error_diagnostic(request_path, phase[0], exception_trace(exc))

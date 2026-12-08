@@ -6,6 +6,7 @@ import json
 import re
 
 from ..contracts.retrieval_protocol import parse_usage
+from ..storage.json_io import unique_json_object
 from .transcript_feedback_contract import (
     CHECK_BATCH_ITEM,
     CHECK_BATCH_OUTCOME,
@@ -40,12 +41,7 @@ def digest(value):
 
 
 def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate JSON key")
-        result[key] = value
-    return result
+    return unique_json_object(pairs)
 
 
 def is_digest(value):
