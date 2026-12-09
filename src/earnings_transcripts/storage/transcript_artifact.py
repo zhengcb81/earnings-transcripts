@@ -24,6 +24,7 @@ from pathlib import Path
 from .atomic_io import atomic_write_bytes
 from .json_io import loads_strict_json
 from .parser import extract_body, parse_transcript_header
+from ..observability.runtime_scope import storage_path
 
 RECEIPT_SCHEMA = "et-local-text-receipt/1"
 EXTRACTION_VERSION = "et-store-original/1"
@@ -335,9 +336,9 @@ def read_receipt(txt_path: Path) -> dict | None:
     """读取 sidecar 收据：不存在 → None；坏收据 → 抛 ``ReceiptError``。"""
     path = receipt_path(txt_path)
     try:
-        if not path.exists():
+        if not storage_path(path).exists():
             return None
-        raw = path.read_bytes()
+        raw = storage_path(path).read_bytes()
         return parse_receipt(raw)
     except (OSError, MemoryError) as exc:
         raise ReceiptError("receipt_unreadable", f"{path.name}: {exc}") from exc
@@ -401,7 +402,7 @@ def verify_stored_original(
     ticker = (ticker or "").strip()
 
     try:
-        raw = txt_path.read_bytes()
+        raw = storage_path(txt_path).read_bytes()
     except OSError:
         return ArtifactVerdict(
             OUTCOME_CORRUPT,

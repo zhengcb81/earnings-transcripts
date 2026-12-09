@@ -14,6 +14,7 @@ from ..storage.parser import extract_body, parse_transcript_header
 from pathlib import Path
 from ..contracts.retrieval_budget import BatchBudget, BatchBudgetExceeded
 from ..observability.retrieval_diagnostics import log_exception_trace
+from ..observability.runtime_scope import storage_path
 from ..storage.transcript_artifact import (
     OUTCOME_IDENTITY_MISSING,
     OUTCOME_LEGACY_UNVERIFIED,
@@ -53,9 +54,9 @@ def plan_action(
 ) -> str:
     """这个季度接下来会做什么：skip / translate / download。--dry-run 与真实跳过判断共用。"""
     english = find_english_file(fn, ticker, quarter, output_dir)
-    if not english.exists():
+    if not storage_path(english).exists():
         return "download"
-    if translate_enabled and not fn.english_to_bilingual(english).exists():
+    if translate_enabled and not storage_path(fn.english_to_bilingual(english)).exists():
         return "translate"
     return "skip"
 
@@ -138,8 +139,8 @@ def save_summary(cfg: dict, fn: FileNaming, companies: list, output_dir: Path | 
         lines.append("")
     lines.append(f"Total: {total} transcripts across {len(companies)} companies")
     lines.append(sep)
-    summary_path.parent.mkdir(parents=True, exist_ok=True)
-    summary_path.write_text("\n".join(lines), encoding="utf-8")
+    storage_path(summary_path.parent).mkdir(parents=True, exist_ok=True)
+    storage_path(summary_path).write_text("\n".join(lines), encoding="utf-8")
     log.info("Summary saved: %s (%d transcripts)", summary_path, total)
 
 
@@ -216,9 +217,12 @@ def _store_original(
     """
     ticker = company["ticker"]
     path = find_english_file(fn, ticker, transcript["quarter"], output_dir)
-    if path.exists():
+    # Filesystem operations use the normalized (long-path-safe) form; the
+    # logical path is what the manifest and receipt continue to record.
+    physical = storage_path(path)
+    if physical.exists():
         try:
-            existing = path.read_text(encoding="utf-8")
+            existing = physical.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             return ("output_conflict", path)
         return (_existing_status(cfg, existing, transcript), path)
@@ -227,16 +231,16 @@ def _store_original(
     payload = text.encode("utf-8")
     receipt_bytes = _download_receipt_bytes(cfg, company, transcript, text, payload)
     budget.take_output(len(payload) + len(receipt_bytes))
-    created = create_exclusive_bytes(path, payload)
+    created = create_exclusive_bytes(physical, payload)
     if not created:  # 并发竞态：已有原件绝不覆盖
         try:
-            existing = path.read_text(encoding="utf-8")
+            existing = physical.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             return ("output_conflict", path)
         return (_existing_status(cfg, existing, transcript), path)
     if receipt_bytes:
         try:
-            write_atomic(receipt_path(path), receipt_bytes)
+            write_atomic(storage_path(receipt_path(path)), receipt_bytes)
         except OSError as exc:
             log_exception_trace(log, logging.WARNING, "receipt_write_failed", exc)
     return ("fetched", path)
