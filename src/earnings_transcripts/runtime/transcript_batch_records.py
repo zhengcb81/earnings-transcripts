@@ -14,6 +14,7 @@ from pathlib import Path
 from ..contracts.retrieval_budget import BatchBudget
 from ..observability.runtime_logging import EntryDiagnostics, configure_run_logging as configure_file_logging
 from ..storage.transcript_artifact import write_atomic
+from ..observability.runtime_scope import storage_path
 from .transcript_batch_policy import (
     EXIT_FAILURE,
     EXIT_OK,
@@ -299,7 +300,7 @@ def write_manifest(
         "entries": entries,
     }
     payload = json.dumps(manifest, ensure_ascii=False, indent=1).replace("\n", os.linesep).encode("utf-8")
-    write_atomic(transcripts_root / MANIFEST_NAME, payload)
+    write_atomic(storage_path(transcripts_root / MANIFEST_NAME), payload)
     return {"reference": MANIFEST_NAME, "sha256": hashlib.sha256(payload).hexdigest(), "entries": len(entries)}
 
 

@@ -13,6 +13,7 @@ from ..storage.naming import FileNaming
 from ..contracts.retrieval_budget import BatchBudget, BatchBudgetExceeded
 from ..observability.retrieval_diagnostics import ExceptionFact, exception_trace, log_exception_trace
 from ..observability.runtime_logging import EntryDiagnostics, record_local_failure
+from ..observability.runtime_scope import storage_path
 from .transcript_batch_originals import save_summary
 from .transcript_batch_policy import (
     EXIT_FAILURE,
@@ -310,7 +311,7 @@ def run_batch(
     execution_failure: list[ExceptionFact] | None = None
     report_ready = False
     try:
-        transcripts_root.mkdir(parents=True, exist_ok=True)
+        storage_path(transcripts_root).mkdir(parents=True, exist_ok=True)
         configure_run_logging(cfg, logs_dir / "scraper.log", runtime)
         budget = BatchBudget(
             args.max_requests, args.max_seconds,
