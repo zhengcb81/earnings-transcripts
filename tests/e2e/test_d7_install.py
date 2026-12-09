@@ -119,7 +119,13 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> dict:
 
     python = _venv_python(venv)
     install = _capture(
-        [str(python), "-m", "pip", "install", "--no-index", "--no-deps", str(wheels[0])],
+        [
+            str(python), "-m", "pip", "install",
+            # The venv inherits site-packages for offline dependencies, which also
+            # exposes any ambient copy of this project (CI installs ".[test]").
+            # Force the wheel in so the venv resolves the sealed artifact.
+            "--no-index", "--no-deps", "--ignore-installed", str(wheels[0]),
+        ],
         timeout=600,
     )
     assert install.returncode == 0, install.stdout + install.stderr
@@ -130,7 +136,9 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> dict:
         [
             str(python), "-c",
             "import sys, earnings_transcripts as m; "
-            "sys.exit(0 if m.__file__.startswith(sys.prefix) else 3)",
+            "ok = m.__file__.startswith(sys.prefix); "
+            "print(m.__file__); print(sys.prefix); "
+            "sys.exit(0 if ok else 3)",
         ],
         cwd=str(base),
         env={**os.environ, "PYTHONPATH": ""},
