@@ -75,6 +75,19 @@ def _script_path(venv: Path, name: str) -> Path:
     raise AssertionError(f"the wheel did not install {name}: {installed}")
 
 
+def _declared_console_scripts(python: Path) -> list[str]:
+    """Read the console scripts the installed wheel declares, from inside its venv."""
+    probe = (
+        "import json, importlib.metadata as m;"
+        "d = m.distribution('earnings-transcripts');"
+        "print(json.dumps(sorted(e.name for e in d.entry_points "
+        "if e.group == 'console_scripts')))"
+    )
+    result = _capture([str(python), "-c", probe], stdin=subprocess.DEVNULL, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return [str(name) for name in json.loads(result.stdout.strip().splitlines()[-1])]
+
+
 @pytest.fixture(scope="module")
 def installed(tmp_path_factory: pytest.TempPathFactory) -> dict:
     """Build the wheel offline and install it into a fresh venv (module scope)."""
@@ -137,6 +150,14 @@ def test_d7_installed_venv_launches_every_console_script(
     empty.mkdir()
     env = support.base_env(tmp_path / "state")
     env["PYTHONPATH"] = ""
+
+    # The matrix below must cover exactly what the wheel declares, so a script
+    # added to or renamed in [project.scripts] cannot silently escape testing.
+    declared = _declared_console_scripts(installed["python"])
+    assert set(declared) == set(CONSOLE_SCRIPTS), (
+        "the sealed wheel declares different console scripts than this matrix covers: "
+        f"declared={sorted(declared)} covered={sorted(CONSOLE_SCRIPTS)}"
+    )
 
     for name in CONSOLE_SCRIPTS:
         script = _script_path(installed["venv"], name)
