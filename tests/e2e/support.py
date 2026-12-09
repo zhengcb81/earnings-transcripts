@@ -273,7 +273,21 @@ def pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
-    return True
+    # A child that exited but was not waited on lingers as a zombie, which
+    # kill(pid, 0) still accepts. It holds no live resources, so it must not
+    # count as a survivor once the tree has been terminated.
+    return not _is_zombie(pid)
+
+
+def _is_zombie(pid: int) -> bool:
+    """Read the process state from procfs; treat reaped-pending tasks as dead."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    close = stat.rfind(")")
+    fields = stat[close + 2 :].split() if close >= 0 else []
+    return bool(fields) and fields[0] in {"Z", "X", "x"}
 
 
 def _win32_pid_alive(pid: int) -> bool:
