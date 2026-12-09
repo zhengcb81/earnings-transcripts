@@ -87,6 +87,10 @@ def spawn(
     stdin_text: str | None = None,
 ) -> subprocess.Popen[str]:
     """Start a real child process without waiting for it (kill scenarios)."""
+    # POSIX: give the child its own session so the kill path can signal exactly
+    # this tree. Without it the child shares pytest's process group and
+    # ``killpg`` would SIGKILL the test runner itself.
+    own_session = {} if sys.platform == "win32" else {"start_new_session": True}
     return subprocess.Popen(
         [str(item) for item in argv],
         cwd=str(cwd or REPO_ROOT),
@@ -98,6 +102,7 @@ def spawn(
         encoding="utf-8",
         errors="replace",
         creationflags=NO_WINDOW,
+        **own_session,
     )
 
 
@@ -313,8 +318,17 @@ def kill_process_tree(pid: int) -> None:
             creationflags=NO_WINDOW,
         )
         return
+    try:
+        group = os.getpgid(pid)
+    except ProcessLookupError:
+        return
+    if group == os.getpgrp():
+        # Belt and braces: never signal the test runner's own process group.
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, 9)
+        return
     with contextlib.suppress(ProcessLookupError):
-        os.killpg(os.getpgid(pid), 9)
+        os.killpg(group, 9)
 
 
 def wait_for_dead(pids: Sequence[int], *, timeout: float = 20.0) -> list[int]:
