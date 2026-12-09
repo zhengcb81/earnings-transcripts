@@ -306,6 +306,7 @@ def _win32_pid_alive(pid: int) -> bool:
 def kill_process_tree(pid: int) -> None:
     """Terminate a real process tree the way an operator or CI timeout would."""
     if sys.platform == "win32":
+        # taskkill /T walks the real tree, so no extra per-PID signalling.
         subprocess.run(
             ["taskkill", "/F", "/T", "/PID", str(pid)],
             capture_output=True,
@@ -318,17 +319,25 @@ def kill_process_tree(pid: int) -> None:
             creationflags=NO_WINDOW,
         )
         return
+    # Snapshot the tree first: once the parent dies its children are reparented
+    # and can no longer be discovered by walking the process table.
+    tree = process_tree_pids(pid)
     try:
         group = os.getpgid(pid)
     except ProcessLookupError:
-        return
-    if group == os.getpgrp():
+        group = None
+    if group is not None and group != os.getpgrp():
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, 9)
+    elif group is not None:
         # Belt and braces: never signal the test runner's own process group.
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, 9)
-        return
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(group, 9)
+    # A descendant that runs in its own session survives the group signal, so
+    # signal every member observed above; none may outlive the tree.
+    for member in sorted(tree, reverse=True):
+        with contextlib.suppress(OSError):
+            os.kill(member, 9)
 
 
 def wait_for_dead(pids: Sequence[int], *, timeout: float = 20.0) -> list[int]:
