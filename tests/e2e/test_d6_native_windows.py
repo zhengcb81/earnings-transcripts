@@ -35,6 +35,19 @@ from tests.e2e.world import World
 TICKER = "ACME"
 YEAR, QUARTER = 2026, 1
 
+
+def _win32_error(errno_value: int, message: str, filename: str, winerror: int) -> OSError:
+    """Build an ``OSError`` that explicitly carries a Win32 ``winerror``.
+
+    CPython only auto-populates ``winerror`` on Windows, but the storage owner's
+    retry contract keys on the attribute itself. Setting it explicitly lets the
+    same bounded-retry semantics be asserted on every platform instead of
+    silently degrading to "never retried" off Windows.
+    """
+    error = PermissionError(errno_value, message, filename)
+    setattr(error, "winerror", winerror)
+    return error
+
 _ROTATION_WORKER = textwrap.dedent(
     """
     import json, logging, os, sys
@@ -193,7 +206,7 @@ def test_d6_directory_target_is_refused_through_a_symlink_safe_lstat_check(
 
     def _denied(_src, _dst):
         attempts.append(1)
-        raise PermissionError(13, "Access is denied", str(_dst), 5)
+        raise _win32_error(13, "Access is denied", str(_dst), 5)
 
     with pytest.raises(OSError):
         replace_with_windows_retry(
@@ -220,7 +233,7 @@ def test_d6_sharing_violation_is_retried_until_the_replace_succeeds(tmp_path: Pa
     def _contended(src, dst):
         calls.append(1)
         if len(calls) < 3:
-            raise PermissionError(13, "sharing violation", str(dst), 32)
+            raise _win32_error(13, "sharing violation", str(dst), 32)
         os.replace(src, dst)
 
     replace_with_windows_retry(
@@ -246,7 +259,7 @@ def test_d6_unbounded_conflict_stops_at_the_attempt_ceiling(tmp_path: Path) -> N
 
     def _always_contended(_src, dst):
         calls.append(1)
-        raise PermissionError(13, "sharing violation", str(dst), 32)
+        raise _win32_error(13, "sharing violation", str(dst), 32)
 
     with pytest.raises(OSError):
         replace_with_windows_retry(

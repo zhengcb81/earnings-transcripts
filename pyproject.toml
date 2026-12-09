@@ -12,7 +12,9 @@ dependencies = ["requests", "beautifulsoup4", "lxml", "PyYAML"]
 
 [project.optional-dependencies]
 translate = ["openai", "translatepy"]
-test = ["pytest", "openai", "translatepy"]
+# The build backend is required by the offline wheel build in tests/e2e, which
+# deliberately disables build isolation so the test performs no downloads.
+test = ["pytest", "openai", "translatepy", "setuptools>=68", "wheel"]
 
 [project.scripts]
 et-tool = "earnings_transcripts.cli.tool_cli:main"
