@@ -305,6 +305,10 @@ def kill_process_tree(pid: int) -> None:
             ["taskkill", "/F", "/T", "/PID", str(pid)],
             capture_output=True,
             text=True,
+            # taskkill localises its output; never let a decode fault in the
+            # capture thread mask the kill itself.
+            encoding="utf-8",
+            errors="replace",
             check=False,
             creationflags=NO_WINDOW,
         )
