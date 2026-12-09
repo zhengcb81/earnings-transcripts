@@ -93,7 +93,10 @@ def test_optional_sidecar_capacity_failure_cannot_deny_healthy_original(tmp_path
     note.write_bytes(b"{}")
     original_read = Path.read_bytes
     def read(path):
-        if path == note:
+        # The shipped reader addresses the sidecar through ``storage_path()``,
+        # which on Windows always returns the extended-length form. Match on the
+        # file name so the injected capacity failure still lands on the sidecar.
+        if Path(path).name == note.name:
             raise failure("synthetic sidecar capacity failure")
         return original_read(path)
     monkeypatch.setattr(Path, "read_bytes", read)
