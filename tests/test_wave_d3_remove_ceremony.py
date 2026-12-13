@@ -24,6 +24,7 @@ from src.earnings_transcripts.observability import (  # noqa: E402
     transcript_feedback_delivery,
 )
 from src.earnings_transcripts.runtime import retrieval_runtime  # noqa: E402
+from src.earnings_transcripts.storage import transcript_artifact  # noqa: E402
 from tests.test_transcript_api import (  # noqa: E402
     FMP_URL,
     Q2_URL,
@@ -497,6 +498,97 @@ def test_delivery_publish_only_on_deviation_catches_unknown_worker_and_failure_s
         )
     assert rec.publish(only_on_deviation=True) is True
     assert len(list(inbox.glob("feedback-*.ready"))) == 1
+
+
+@pytest.mark.parametrize("outcome", sorted(transcript_artifact.FAILURE_OUTCOMES))
+def test_delivery_publish_only_on_deviation_publishes_all_canonical_audit_failure_outcomes(
+    tmp_path: Path, outcome: str
+) -> None:
+    assert transcript_feedback.AUDIT_FAILURE_OUTCOMES == transcript_artifact.FAILURE_OUTCOMES
+    inbox = tmp_path / f"inbox-audit-{outcome}"
+    rec = transcript_feedback.DeliveryRecorder(
+        tmp_path / f"pending-audit-{outcome}" / "obs.jsonl",
+        run_id=f"d3-audit-fail-{outcome}",
+        attempt_id="attempt-1",
+        inbox_dir=inbox,
+    )
+    transcript_feedback.emit_stored_original_audit(
+        rec,
+        [{"file": "ACME/ACME_Q1_2026_earnings_call.txt", "outcome": outcome}],
+    )
+    assert rec.publish(only_on_deviation=True) is True
+    assert len(list(inbox.glob("feedback-*.ready"))) == 1
+
+
+def test_delivery_publish_only_on_deviation_healthy_fetched_quiet_but_unknown_usage_publishes(
+    tmp_path: Path,
+) -> None:
+    # 1. Healthy fetched without --include-source-payload has exact-period-ownership
+    # disposition="unknown" and usage-accounting disposition="expected" -> stays quiet.
+    req = make_request(request_id="d3-healthy-no-payload-1")
+    healthy_result = {
+        "schema_version": "earnings-transcript-result/1",
+        "request_id": "d3-healthy-no-payload-1",
+        "status": "fetched",
+        "fiscal_period": "2026-Q2",
+    }
+    known_receipt = {
+        "usage_complete": True,
+        "usage": {"requests_used": 1, "response_bytes_used": 128, "exhausted": None},
+    }
+    inbox_ok = tmp_path / "inbox-healthy"
+    rec_ok = transcript_feedback.DeliveryRecorder(
+        tmp_path / "pending-healthy" / "obs.jsonl",
+        run_id="d3-healthy-no-payload",
+        attempt_id="attempt-1",
+        inbox_dir=inbox_ok,
+    )
+    transcript_feedback.emit_observations(
+        rec_ok,
+        request=req,
+        result=healthy_result,
+        operation="fetch",
+        native_receipt=known_receipt,
+        published_receipt=None,
+        receipt_required=False,
+    )
+    assert rec_ok.publish(only_on_deviation=True) is True
+    assert not inbox_ok.exists()
+
+    # 2. Healthy stored-original audit ("verified") also stays quiet.
+    inbox_audit_ok = tmp_path / "inbox-audit-ok"
+    rec_audit_ok = transcript_feedback.DeliveryRecorder(
+        tmp_path / "pending-audit-ok" / "obs.jsonl",
+        run_id="d3-audit-verified",
+        attempt_id="attempt-1",
+        inbox_dir=inbox_audit_ok,
+    )
+    transcript_feedback.emit_stored_original_audit(
+        rec_audit_ok,
+        [{"file": "ACME/ACME_Q1_2026_earnings_call.txt", "outcome": "verified"}],
+    )
+    assert rec_audit_ok.publish(only_on_deviation=True) is True
+    assert not inbox_audit_ok.exists()
+
+    # 3. Unknown usage-accounting disposition MUST still publish.
+    inbox_unknown_usage = tmp_path / "inbox-unknown-usage"
+    rec_unknown_usage = transcript_feedback.DeliveryRecorder(
+        tmp_path / "pending-unknown-usage" / "obs.jsonl",
+        run_id="d3-unknown-usage",
+        attempt_id="attempt-1",
+        inbox_dir=inbox_unknown_usage,
+    )
+    transcript_feedback.emit_observations(
+        rec_unknown_usage,
+        request=req,
+        result=healthy_result,
+        operation="fetch",
+        native_receipt=None,
+        published_receipt=None,
+        receipt_required=False,
+    )
+    assert rec_unknown_usage.publish(only_on_deviation=True) is True
+    assert len(list(inbox_unknown_usage.glob("feedback-*.ready"))) == 1
 
 
 def test_audit_cli_opt_in_healthy_writes_zero_inbox_files_and_failure_publishes(

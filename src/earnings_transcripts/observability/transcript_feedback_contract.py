@@ -195,6 +195,18 @@ AUDIT_OUTCOME_VOCABULARY = frozenset(
     }
 )
 
+#: The documented failure outcomes of the local stored-original audit,
+#: matching ``transcript_artifact.FAILURE_OUTCOMES``.
+AUDIT_FAILURE_OUTCOMES = frozenset(
+    {
+        "identity_mismatch",
+        "period_mismatch",
+        "corrupt",
+        "receipt_invalid",
+        "receipt_mismatch",
+    }
+)
+
 #: Result statuses that mean the requested source material was not obtained,
 #: with the refusal documented. A status outside success/refusal is unknown.
 SOURCE_UNAVAILABLE_STATUSES = frozenset(

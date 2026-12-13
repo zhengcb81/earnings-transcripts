@@ -21,7 +21,9 @@ from .runtime_scope import (
     storage_path,
 )
 from .transcript_feedback_contract import (
+    AUDIT_FAILURE_OUTCOMES,
     BATCH_ITEM_FAILURE_STATUSES,
+    CHECK_USAGE_ACCOUNTING,
     OBSERVATION_SCHEMA,
     is_text,
     observation_id,
@@ -252,16 +254,6 @@ _FAILURE_RESULT_STATUSES = frozenset(
         "invalid_request",
     }
 )
-_AUDIT_FAILURE_OUTCOMES = frozenset(
-    {
-        "corrupt",
-        "unreadable",
-        "missing_header",
-        "empty_body",
-        "hash_mismatch",
-        "unexpected_error",
-    }
-)
 
 
 def _detail_has_failure_signal(detail: Mapping[str, Any] | None) -> bool:
@@ -285,7 +277,7 @@ def _detail_has_failure_signal(detail: Mapping[str, Any] | None) -> bool:
         if batch.get("publication_failure") is not None or batch.get("execution_failure") is not None:
             return True
     outcome = detail.get("outcome")
-    if isinstance(outcome, str) and outcome in _AUDIT_FAILURE_OUTCOMES:
+    if isinstance(outcome, str) and outcome in AUDIT_FAILURE_OUTCOMES:
         return True
     return False
 
@@ -295,7 +287,11 @@ def _has_publishable_signal(
     details: Mapping[str, Mapping[str, Any]],
 ) -> bool:
     for row in rows.values():
-        if row.get("disposition") in {"deviation", "unknown"}:
+        disposition = row.get("disposition")
+        if disposition == "deviation" or (
+            disposition == "unknown"
+            and row.get("check_id") == CHECK_USAGE_ACCOUNTING
+        ):
             return True
         ref = row.get("details_ref")
         if is_text(ref) and _detail_has_failure_signal(details.get(ref)):
