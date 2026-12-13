@@ -593,8 +593,8 @@ def test_protocol_refactor_preserves_request_id_schema_usage_and_deadline(tmp_pa
         deadline=__import__("time").monotonic() - 1,
         max_bytes=retrieval_protocol.result_transfer_limit({}, None),
     )
-    assert (result, reason) == (None, "deadline")
-    assert seen_usage == usage
+    assert (reason, seen_usage) == (None, usage)
+    assert result["status"] == "not_found"
 
     cases = {
         "wrong_protocol": {"protocol": "other/9", "usage": usage, "result": valid_result},

@@ -9,8 +9,13 @@ import os
 from pathlib import Path
 from .runtime_logging import warn_optional_failure
 from .runtime_scope import (
+    FEEDBACK_ATTEMPT_ID_ENV,
+    FEEDBACK_DIR_ENV,
     FEEDBACK_DISABLED_ENV,
+    FEEDBACK_ENABLE_ENV,
     FEEDBACK_OUT_ENV,
+    FEEDBACK_RUN_ID_ENV,
+    FEEDBACK_STATE_ROOT_ENV,
     run_identity,
     state_root,
     storage_path,
@@ -180,7 +185,7 @@ class DeliveryRecorder(FeedbackRecorder):
             write_atomic(ready, encode_records([mark]))
         return True
 
-    def publish(self) -> bool:
+    def publish(self, *, only_on_deviation: bool = False) -> bool:
         """Deliver unseen occurrences without reopening a previously taken bundle."""
         lock = self._acquire_identity_lock()
         try:
@@ -191,6 +196,10 @@ class DeliveryRecorder(FeedbackRecorder):
                 if self._own_observation(row):
                     rows.setdefault(self._occurrence(row), row)
             if not rows:
+                return True
+            if only_on_deviation and not any(
+                row.get("disposition") == "deviation" for row in rows.values()
+            ):
                 return True
             details = {
                 row["details_id"]: row for row in read_jsonl_records(self.details_path)
@@ -228,21 +237,40 @@ def finalize_delivery(recorder: FeedbackRecorder | None) -> None:
         recorder.note_failure(f"feedback_delivery_failed:{type(exc).__name__}")
 
 
+_TRUTHY_FLAGS = frozenset({"1", "true", "yes", "on"})
+
+
+def _feedback_explicitly_enabled(env: Mapping[str, str]) -> bool:
+    """Return True when the caller explicitly configured feedback env vars."""
+    for name in (
+        FEEDBACK_DIR_ENV,
+        FEEDBACK_STATE_ROOT_ENV,
+        FEEDBACK_RUN_ID_ENV,
+        FEEDBACK_ATTEMPT_ID_ENV,
+    ):
+        value = env.get(name)
+        if is_text(value) and value.strip():
+            return True
+    flag = env.get(FEEDBACK_ENABLE_ENV)
+    return isinstance(flag, str) and flag.strip().lower() in _TRUTHY_FLAGS
+
+
 def recorder_from_env(
-    environ: Mapping[str, str] | None = None, *, identity: tuple[str, str] | None = None,
+    environ: Mapping[str, str] | None = None,
+    *,
+    identity: tuple[str, str] | None = None,
+    on_error: bool = False,
 ) -> FeedbackRecorder | None:
     """Build the recorder of this run, or ``None`` when feedback is off.
 
     A non-empty ``RESEARCH_FEEDBACK_OUT`` keeps the host-assigned single-run
     file and its existing detail format, and wins over ``RESEARCH_FEEDBACK_DIR``.
-    An explicitly present-but-empty OUT is the historical off-switch. When OUT
-    is absent the run is a direct start: records are saved first under the
-    owner's own durable state root and published to the public inbox
-    (``RESEARCH_FEEDBACK_DIR`` or ``<state root>/observations``).
-    ``RESEARCH_FEEDBACK_DISABLED`` turns everything off; the supervisor sets it
-    for worker children so exactly one process ever writes a location.
-    Commands finish public delivery explicitly. Opening the recorder can recover
-    private state without freezing another writer's uncompleted journal.
+    An explicitly present-but-empty OUT is the historical off-switch.
+    Direct-start 4-file inbox delivery is opt-in on normal healthy runs: it is
+    created when any ``RESEARCH_FEEDBACK_*`` location/identity variable or
+    ``ET_ENABLE_FEEDBACK=1`` is set, or when ``on_error=True`` captures a real
+    error/deviation. ``RESEARCH_FEEDBACK_DISABLED`` turns everything off; the
+    supervisor sets it for worker children so exactly one process ever writes.
     """
     env = os.environ if environ is None else environ
     disabled = env.get(FEEDBACK_DISABLED_ENV)
@@ -264,6 +292,9 @@ def recorder_from_env(
         )
     elif FEEDBACK_OUT_ENV in env:
         # Explicitly disabled by the host: a blank OUT stays an off-switch.
+        return None
+    elif not on_error and not _feedback_explicitly_enabled(env):
+        # Opt-in feedback inbox: skip heavy 4-file bundle on normal healthy runs.
         return None
     elif root is None:
         # No resolvable durable root: publish nothing, keep the business

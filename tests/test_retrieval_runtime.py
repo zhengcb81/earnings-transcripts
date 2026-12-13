@@ -630,7 +630,7 @@ def test_result_file_loader_accepts_valid_envelope(tmp_path):
     assert result["status"] == "not_found"
 
 
-def test_result_file_after_deadline_is_not_accepted_as_fetched(tmp_path):
+def test_result_file_after_deadline_is_accepted_when_valid_and_complete(tmp_path):
     path = tmp_path / "result.json"
     write_envelope(path)
     result, usage, reason = retrieval_runtime._load_result_file(
@@ -640,9 +640,9 @@ def test_result_file_after_deadline_is_not_accepted_as_fetched(tmp_path):
         deadline=time.monotonic() - 1,
         max_bytes=retrieval_protocol.result_transfer_limit({}, None),
     )
-    assert reason == "deadline"
-    assert result is None
-    assert usage == make_usage()  # usage itself is known
+    assert reason is None
+    assert result["status"] == "not_found"
+    assert usage == make_usage()
 
 
 def test_result_file_loader_rejects_untrusted_envelopes(tmp_path):

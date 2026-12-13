@@ -16,6 +16,7 @@ from .runtime_scope import (
     FEEDBACK_ATTEMPT_ID_ENV as FEEDBACK_ATTEMPT_ID_ENV,
     FEEDBACK_DIR_ENV as FEEDBACK_DIR_ENV,
     FEEDBACK_DISABLED_ENV as FEEDBACK_DISABLED_ENV,
+    FEEDBACK_ENABLE_ENV as FEEDBACK_ENABLE_ENV,
     FEEDBACK_OUT_ENV as FEEDBACK_OUT_ENV,
     FEEDBACK_RUN_ID_ENV as FEEDBACK_RUN_ID_ENV,
     FEEDBACK_STATE_ROOT_ENV as FEEDBACK_STATE_ROOT_ENV,
@@ -177,7 +178,7 @@ def report_entry_failure(
     try:
         recorder = active_recorder()
         if recorder is None or (recorder.run_id, recorder.attempt_id) != identity:
-            recorder = recorder_from_env(identity=identity)
+            recorder = recorder_from_env(identity=identity, on_error=not expected)
     except (OSError, RuntimeError, ValueError) as delivery_error:
         record_local_failure("entry_delivery_failure", {
             "entry": entry, "stage": "feedback-open", "exception_trace": exception_trace(delivery_error),

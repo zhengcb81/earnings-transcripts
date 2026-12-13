@@ -75,6 +75,7 @@ class RetrievalRequest:
     report_usage: bool
     fmp_api_key: str | None = field(repr=False)
     diagnostic_identity: tuple[str, str]
+    inprocess: bool = False
 
 
 @dataclass(frozen=True)
@@ -91,26 +92,27 @@ def supervised_retrieval(
     """Execute one request through the configured process supervisor."""
     payload = request.payload
     supervisor = supervisor if supervisor is not None else retrieval_runtime.run_retrieval
-    outcome = supervisor(
-        request.operation,
-        payload,
-        remaining_seconds=_operation_deadline(payload),
-        requests_left=None,
-        response_bytes_left=(
+    supervisor_kwargs: dict[str, Any] = {
+        "remaining_seconds": _operation_deadline(payload),
+        "requests_left": None,
+        "response_bytes_left": (
             payload.get("max_response_bytes")
             if isinstance(payload, dict)
             and type(payload.get("max_response_bytes")) is int
             and payload["max_response_bytes"] > 0
             else None
         ),
-        include_source_payload=request.include_source_payload,
-        provider_settings=request.provider_settings,
-        fmp_api_key=request.fmp_api_key,
+        "include_source_payload": request.include_source_payload,
+        "provider_settings": request.provider_settings,
+        "fmp_api_key": request.fmp_api_key,
         # Machine callers decode stderr as the usage receipt. F4 and the
         # ET-owned local log still receive the supervised diagnostics.
-        log_worker_diagnostics=not request.report_usage,
-        diagnostic_identity=request.diagnostic_identity,
-    )
+        "log_worker_diagnostics": not request.report_usage,
+        "diagnostic_identity": request.diagnostic_identity,
+    }
+    if request.inprocess:
+        supervisor_kwargs["inprocess"] = True
+    outcome = supervisor(request.operation, payload, **supervisor_kwargs)
     # Keep acquisition diagnostics out of the immutable content schema.
     receipt = {
         "schema_version": "earnings-retrieval-usage/1",
@@ -253,6 +255,11 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
         action="store_true",
         help="Opt in to a bounded base64 original provider response; never writes files.",
     )
+    parser.add_argument(
+        "--inprocess",
+        action="store_true",
+        help="Run provider retrieval in-process without spawning a worker subprocess (caller-supervised mode).",
+    )
     try:
         args = parser.parse_args(argv)
     except transcript_feedback.InvocationRefusal as refusal:
@@ -276,7 +283,16 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
         return code
     runtime.machine_stderr = args.report_usage and not (args.capabilities or args.flush_observations)
     if args.flush_observations:
-        transcript_feedback.finalize_delivery(initialize_recorder())
+        recorder = (
+            transcript_feedback.recorder_from_env(identity=runtime.identity, on_error=True)
+            if app.create_recorder is transcript_feedback.recorder_from_env
+            else initialize_recorder()
+        )
+        if recorder is not None:
+            runtime.identity = (recorder.run_id, recorder.attempt_id)
+            recorder.version = PRODUCT_VERSION
+            transcript_feedback.set_active_recorder(recorder)
+        transcript_feedback.finalize_delivery(recorder)
         return 0
     runtime.stage = "provider-settings"
     provider_settings = provider_settings_from_sources(
@@ -390,6 +406,7 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
                 completion = app.retrieve(RetrievalRequest(
                     request, args.operation, result_schema, provider_settings,
                     args.include_source_payload, args.report_usage, fmp_api_key, identity,
+                    inprocess=bool(args.inprocess),
                 ))
                 result = completion.result
                 native_receipt = completion.receipt
@@ -414,6 +431,33 @@ def run_tool(argv: list[str] | None, app: TranscriptTool, *, runtime: EntryDiagn
         usage=native_receipt.get("usage") if native_receipt else None,
         usage_complete=bool(native_receipt and native_receipt.get("usage_complete")),
     )
+    if recorder is None and app.create_recorder is transcript_feedback.recorder_from_env:
+        has_error = (
+            worker_diagnostics is not None
+            or (
+                isinstance(result, dict)
+                and result.get("status") in {"provider_error", "deadline_exceeded"}
+            )
+            or any(
+                check["disposition"] == "deviation"
+                for check in (
+                    transcript_feedback.evaluate_outcome_naming(result),
+                    transcript_feedback.evaluate_period_ownership(request, result),
+                    transcript_feedback.evaluate_content_reference(result),
+                    transcript_feedback.evaluate_usage(
+                        native_receipt,
+                        published_receipt,
+                        receipt_required=bool(args.report_usage),
+                    ),
+                )
+            )
+        )
+        if has_error:
+            recorder = transcript_feedback.recorder_from_env(identity=identity, on_error=True)
+            if recorder is not None:
+                runtime.identity = (recorder.run_id, recorder.attempt_id)
+                recorder.version = PRODUCT_VERSION
+                transcript_feedback.set_active_recorder(recorder)
     transcript_feedback.emit_observations(
         recorder,
         request=request,

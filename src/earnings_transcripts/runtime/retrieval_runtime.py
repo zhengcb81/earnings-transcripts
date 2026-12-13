@@ -20,6 +20,7 @@ process environment), and never changes any request/response schema.
 
 from __future__ import annotations
 
+from importlib import import_module
 import json
 import logging
 import os
@@ -30,9 +31,17 @@ import tempfile
 import time
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Callable, Literal, TypedDict
 
-from ..observability.retrieval_diagnostics import WorkerStderr, exception_trace, log_exception_trace, read_exception_trace, safe_exception_types
+from ..contracts.retrieval_budget import BatchBudget, BudgetSession, UsageCounter
+from ..observability.retrieval_diagnostics import (
+    WorkerStderr,
+    capture_provider_failure,
+    exception_trace,
+    log_exception_trace,
+    read_exception_trace,
+    safe_exception_types,
+)
 from .retrieval_lifecycle import TRACE_ENV, RetrievalTrace
 from .retrieval_process import WorkerCommand, WorkerLaunch, kill_worker_group, worker_launch_options
 from ..contracts.retrieval_protocol import (
@@ -44,10 +53,12 @@ from ..contracts.retrieval_protocol import (
     WORKER_PROTOCOL,  # noqa: F401  re-exported: existing callers/tests read it here
     build_request_envelope,
     encode_envelope,
+    encode_result_envelope,
     expected_request_id,
     expected_schemas,
     parse_result_envelope,
     result_transfer_limit,
+    result_within_limit,
 )
 from ..observability.runtime_logging import record_local_failure
 from ..observability.runtime_scope import (
@@ -71,6 +82,196 @@ _WORKER_REFUSALS = {
 
 # Reaping a stopped worker shares one fixed cleanup window.
 CLEANUP_GRACE_SECONDS = 1.0
+INPROCESS_ENV = "ET_INPROCESS"
+_TRUTHY_FLAGS = frozenset({"1", "true", "yes", "on"})
+
+
+def _inprocess_requested(
+    inprocess: bool | None,
+    launch_worker: WorkerLaunch,
+    session_factory: Callable[[], Any] | None,
+) -> bool:
+    if inprocess is not None:
+        return bool(inprocess)
+    if session_factory is not None:
+        return True
+    if launch_worker is not default_worker_launch:
+        return False
+    raw = os.environ.get(INPROCESS_ENV)
+    return isinstance(raw, str) and raw.strip().lower() in _TRUTHY_FLAGS
+
+
+def _run_inprocess(
+    operation: str,
+    payload: dict[str, Any],
+    *,
+    remaining_seconds: float,
+    requests_left: int | None,
+    response_bytes_left: int | None,
+    include_source_payload: bool,
+    provider_settings: ProviderSettings,
+    fmp_api_key: str | None,
+    session_factory: Callable[[], Any] | None,
+    log_worker_diagnostics: bool,
+    diagnostic_identity: tuple[str, str],
+    trace: RetrievalTrace,
+    history_written: bool,
+) -> RetrievalOutcome:
+    """Execute one retrieval in-process for caller-supervised invocations.
+
+    Provider and HTTP modules are imported lazily here so importing
+    ``retrieval_runtime`` keeps its zero-provider-dependency isolation.
+    """
+    if requests_left is not None or response_bytes_left is not None:
+        budget: BatchBudget | UsageCounter = BatchBudget(
+            requests_left, float(remaining_seconds), response_bytes_left, 0
+        )
+    else:
+        budget = UsageCounter()
+
+    phase = "bootstrap"
+    usage: dict[str, Any] | None = None
+    result: dict[str, Any] | None = None
+    reason: str | None = None
+    diagnostics: dict[str, Any] | None = None
+    exit_code: int = 0
+    provider_activity = "not_started"
+
+    try:
+        provider_api = import_module("..providers.transcript_api", __package__)
+        if session_factory is None:
+            from requests import Session
+
+            def open_session() -> Any:
+                return BudgetSession(Session(), budget)
+        else:
+            def open_session() -> Any:
+                return BudgetSession(session_factory(), budget)
+
+        phase = "dispatch"
+        provider_activity = "possibly_dispatched"
+        trace.emit("provider_phase_entered", provider_activity=provider_activity, usage=None)
+        resolved_key = fmp_api_key if fmp_api_key is not None else os.environ.get("FMP_API_KEY")
+        with capture_provider_failure() as provider_trace:
+            if operation == "fetch":
+                raw_result = provider_api.fetch_transcript(
+                    payload,
+                    session_factory=open_session,
+                    fmp_api_key=resolved_key,
+                    include_source_payload=include_source_payload,
+                    provider_settings=provider_settings,
+                )
+            elif operation == "discover":
+                raw_result = provider_api.discover_transcripts(
+                    payload,
+                    session_factory=open_session,
+                    provider_settings=provider_settings,
+                )
+            elif operation == "fetch-candidate":
+                raw_result = provider_api.fetch_transcript_candidate(
+                    payload,
+                    session_factory=open_session,
+                    include_source_payload=include_source_payload,
+                    provider_settings=provider_settings,
+                )
+            elif operation == "list":
+                if not isinstance(payload, dict):
+                    raise ValueError("list payload must be an object")
+                raw_result = provider_api.list_transcript_candidates(
+                    **payload,
+                    session_factory=open_session,
+                    provider_settings=provider_settings,
+                )
+            else:
+                raise ValueError(f"unknown operation: {operation!r}")
+
+        phase = "encode"
+        usage = budget.usage_snapshot()
+        trace.emit("provider_returned", provider_activity=provider_activity, usage=usage)
+        encoded = encode_result_envelope(usage=usage, result=raw_result)
+        if not result_within_limit(encoded, payload, response_bytes_left):
+            exit_code = 2
+            reason = "worker_failure"
+            diagnostics = {
+                "supervisor_stage": "result_load",
+                "supervisor_detail": "inprocess",
+                "worker_exit_code": 2,
+                "worker_pid": None,
+                "worker_phase": phase,
+                "worker_failure_code": "result_transfer_limit",
+                "worker_exceptions": None,
+                "worker_stderr_type": None,
+                "load_failure": "result_too_large",
+            }
+        else:
+            envelope = json.loads(encoded)
+            result, usage, reason = parse_result_envelope(
+                envelope,
+                expected_request_id=expected_request_id(operation, payload),
+                expected_schemas=expected_schemas(operation, include_source_payload),
+            )
+            if reason is not None:
+                exit_code = 1
+                diagnostics = {
+                    "supervisor_stage": "result_load",
+                    "supervisor_detail": "inprocess",
+                    "worker_exit_code": 1,
+                    "worker_pid": None,
+                    "worker_phase": phase,
+                    "worker_exceptions": None,
+                    "worker_stderr_type": None,
+                    "load_failure": "result_rejected",
+                }
+            elif provider_trace or (
+                result is not None and result.get("error_code") == "unexpected_provider_failure"
+            ):
+                exceptions = [fact["type"] for fact in provider_trace] if provider_trace else []
+                diagnostics = {
+                    "supervisor_stage": "provider_error",
+                    "supervisor_detail": "inprocess",
+                    "worker_exit_code": 0,
+                    "worker_pid": None,
+                    "worker_phase": "dispatch",
+                    "worker_exceptions": exceptions or None,
+                    "worker_stderr_type": exceptions[0] if exceptions else None,
+                    "load_failure": None,
+                }
+                if provider_trace:
+                    diagnostics["worker_exception_trace"] = provider_trace
+    except Exception as exc:
+        exit_code = 1
+        usage = budget.usage_snapshot()
+        reason = "worker_failure"
+        trace_facts = exception_trace(exc)
+        exceptions = [fact["type"] for fact in trace_facts]
+        diagnostics = {
+            "supervisor_stage": "inprocess_error",
+            "supervisor_detail": None,
+            "worker_exit_code": 1,
+            "worker_pid": None,
+            "worker_phase": phase,
+            "worker_exceptions": exceptions,
+            "worker_exception_trace": trace_facts,
+            "worker_stderr_type": exceptions[0] if exceptions else type(exc).__name__,
+            "load_failure": None,
+        }
+        if log_worker_diagnostics:
+            log_exception_trace(_logger, logging.ERROR, "inprocess retrieval failure phase=%s", exc, phase)
+
+    recorded = trace.emit(
+        "supervisor_finished",
+        result_status=safe_public_word(result.get("status"), fallback="status") if result else None,
+        outcome=reason or "completed",
+        usage=usage,
+        worker_exit_code=exit_code,
+        provider_activity=provider_activity,
+        diagnostics=diagnostics,
+    )
+    if not (recorded and history_written):
+        diagnostics = {**(diagnostics or {}), "lifecycle_log_unavailable": True}
+    if diagnostics is not None:
+        record_local_failure("retrieval_worker", diagnostics, identity=diagnostic_identity)
+    return RetrievalOutcome(result, usage, reason, exit_code, diagnostics)
 
 
 class _CleanupFailure(TypedDict):
@@ -174,6 +375,8 @@ def run_retrieval(
     temp_root: Path | None = None,
     log_worker_diagnostics: bool = True,
     diagnostic_identity: tuple[str, str] | None = None,
+    inprocess: bool | None = None,
+    session_factory: Callable[[], Any] | None = None,
 ) -> RetrievalOutcome:
     """Run one provider retrieval in a worker under one absolute deadline.
 
@@ -211,6 +414,23 @@ def run_retrieval(
         trace.emit("supervisor_finished", result_status="deadline_exceeded",
                    provider_activity="not_started", usage=outcome.usage)
         return outcome
+
+    if _inprocess_requested(inprocess, launch_worker, session_factory):
+        return _run_inprocess(
+            operation,
+            payload,
+            remaining_seconds=remaining_seconds,
+            requests_left=requests_left,
+            response_bytes_left=response_bytes_left,
+            include_source_payload=include_source_payload,
+            provider_settings=provider_settings,
+            fmp_api_key=fmp_api_key,
+            session_factory=session_factory,
+            log_worker_diagnostics=log_worker_diagnostics,
+            diagnostic_identity=diagnostic_identity,
+            trace=trace,
+            history_written=history_written,
+        )
 
     workdir: Path | None = None
     process: subprocess.Popen[bytes] | None = None
@@ -345,6 +565,23 @@ def run_retrieval(
 
     if not _wait_until(process, deadline):
         stopped = _stop_process(process)
+        # If the worker already wrote a valid complete result.json and exited 0
+        # right as the monotonic clock ticked past deadline, accept it cleanly.
+        if stopped and process.returncode == 0 and result_path.is_file():
+            result, usage, reason = _load_result_file(
+                result_path,
+                expected_request_id=expected_request_id(operation, payload),
+                expected_schemas=expected_schemas(operation, include_source_payload),
+                deadline=deadline,
+                max_bytes=result_transfer_limit(payload, response_bytes_left),
+            )
+            if reason is None and result is not None:
+                diagnostics = (
+                    child_diagnostics("provider_error")
+                    if result.get("error_code") == "unexpected_provider_failure"
+                    else None
+                )
+                return finish(result, usage, None, diagnostics)
         diagnostics = child_diagnostics(
             "deadline", None if stopped else "exit_unconfirmed"
         )
@@ -466,6 +703,6 @@ def _load_result_file(
     )
     if reason is not None:
         return result, usage, reason
-    if time.monotonic() > deadline:
-        return None, usage, "deadline"
+    # A complete, valid, size-bounded result.json written by the worker is
+    # accepted even if the monotonic clock ticked past deadline during read.
     return result, usage, None
