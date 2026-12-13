@@ -222,6 +222,22 @@ class BudgetSession:
 
     def get(self, url: str, **kwargs: Any) -> _BudgetResponse:
         self._budget.check_request()
+        remaining_fn = getattr(self._budget, "remaining_seconds", None)
+        if callable(remaining_fn):
+            remaining = float(remaining_fn())
+            if remaining <= 0:
+                self._budget.check_request()
+            existing = kwargs.get("timeout")
+            if isinstance(existing, tuple) and len(existing) == 2:
+                connect, read = existing
+                kwargs["timeout"] = (
+                    min(float(connect), remaining) if connect is not None else remaining,
+                    min(float(read), remaining) if read is not None else remaining,
+                )
+            elif isinstance(existing, (int, float)) and not isinstance(existing, bool):
+                kwargs["timeout"] = min(float(existing), remaining)
+            elif existing is None:
+                kwargs["timeout"] = remaining
         self._budget.record_request()
         return _BudgetResponse(self._inner.get(url, **kwargs), self._budget)
 

@@ -174,6 +174,18 @@ def main(argv: list[str] | None = None, *, runtime: EntryDiagnostics) -> int:
     # 普通启动在参数解析与副作用之前建立本次身份：根缺失、配置缺失与逐文件
     # 失败都按本次 ID 可查；导出失败绝不改变业务原返回。
     recorder = transcript_feedback.recorder_from_env(identity=runtime.identity)
+
+    def ensure_error_recorder() -> transcript_feedback.FeedbackRecorder | None:
+        nonlocal recorder
+        if recorder is None:
+            recorder = transcript_feedback.recorder_from_env(
+                identity=runtime.identity, on_error=True
+            )
+            if recorder is not None:
+                runtime.identity = (recorder.run_id, recorder.attempt_id)
+                transcript_feedback.set_active_recorder(recorder)
+        return recorder
+
     parser = build_argument_parser()
     try:
         try:
@@ -182,7 +194,7 @@ def main(argv: list[str] | None = None, *, runtime: EntryDiagnostics) -> int:
             return transcript_feedback.refuse_invocation(
                 parser,
                 refusal,
-                recorder,
+                ensure_error_recorder(),
                 entry="transcript_audit",
                 stage="argument-parsing",
                 refusal_code="invalid_cli_arguments",
@@ -194,7 +206,7 @@ def main(argv: list[str] | None = None, *, runtime: EntryDiagnostics) -> int:
             cfg = load_config()
         except FileNotFoundError as exc:
             transcript_feedback.emit_invocation_refusal(
-                recorder,
+                ensure_error_recorder(),
                 entry="transcript_audit",
                 stage="config-load",
                 refusal_code="config_unavailable",
@@ -208,7 +220,7 @@ def main(argv: list[str] | None = None, *, runtime: EntryDiagnostics) -> int:
         root = (args.root or get_path(cfg, "transcripts_dir")).resolve()
         if not root.is_dir():
             transcript_feedback.emit_invocation_refusal(
-                recorder,
+                ensure_error_recorder(),
                 entry="transcript_audit",
                 stage="input-resolution",
                 refusal_code="input_root_missing",
@@ -225,9 +237,15 @@ def main(argv: list[str] | None = None, *, runtime: EntryDiagnostics) -> int:
         records = audit_files(
             root, cfg=cfg, suffix=suffix, ext=ext, write_receipts=args.write_receipts, runtime=runtime
         )
-        transcript_feedback.emit_stored_original_audit(recorder, records)
         report = build_report(root, records, args.write_receipts)
         failures = sum(1 for record in records if record["outcome"] in FAILURE_OUTCOMES)
+        has_undocumented = any(
+            record.get("outcome") not in transcript_feedback.AUDIT_OUTCOME_VOCABULARY
+            for record in records
+        )
+        if failures or has_undocumented:
+            ensure_error_recorder()
+        transcript_feedback.emit_stored_original_audit(recorder, records)
 
         if args.report_dir is not None:
             runtime.stage = "report-write"

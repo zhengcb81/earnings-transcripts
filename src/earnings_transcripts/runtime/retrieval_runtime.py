@@ -1,12 +1,15 @@
 """Parent-side supervisor that makes provider retrieval a hard deadline.
 
 One retrieval operation is executed by one internal worker subprocess
-(``retrieval_worker.py``). The parent starts a monotonic deadline when the
-formal operation starts, waits with exactly that remaining float budget,
-stops the worker tree of an expired operation inside a fixed cleanup grace, and
-only then reads the bounded atomic result file. A result that finishes after the
-deadline is never accepted as fetched, and a worker that dies without a
-trustworthy usage report is recorded as unknown consumption.
+(``retrieval_worker.py``) or, when caller-supervised in-process execution is
+requested (``ET_INPROCESS=1`` / ``inprocess=True``), directly under one
+``BatchBudget``. The parent starts a monotonic deadline when the formal
+operation starts, waits with exactly that remaining float budget, stops the
+worker tree of an expired operation inside a fixed cleanup grace, and reads
+the bounded atomic result file. A valid, complete result file already written
+by a cleanly exited worker is accepted even if the monotonic clock ticks past
+deadline during read; a worker that dies without a trustworthy usage report is
+recorded as unknown consumption.
 
 The child records structural failure details in its private workdir. The
 parent drains stderr and retains only known exception categories as a fallback
@@ -23,6 +26,7 @@ from __future__ import annotations
 from importlib import import_module
 import json
 import logging
+import math
 import os
 import shutil
 import subprocess
@@ -33,7 +37,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Callable, Literal, TypedDict
 
-from ..contracts.retrieval_budget import BatchBudget, BudgetSession, UsageCounter
+from ..contracts.retrieval_budget import BatchBudget, BudgetSession
 from ..observability.retrieval_diagnostics import (
     WorkerStderr,
     capture_provider_failure,
@@ -101,6 +105,68 @@ def _inprocess_requested(
     return isinstance(raw, str) and raw.strip().lower() in _TRUTHY_FLAGS
 
 
+def _valid_remaining_seconds(value: Any) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(float(value))
+    )
+
+
+def _valid_optional_quota(value: Any) -> bool:
+    return value is None or (type(value) is int and value >= 0)
+
+
+def _budget_refusal(
+    *,
+    failure_code: str,
+    trace: RetrievalTrace,
+    history_written: bool,
+    diagnostic_identity: tuple[str, str],
+) -> RetrievalOutcome:
+    usage = {"requests_used": 0, "response_bytes_used": 0, "exhausted": None}
+    diagnostics: dict[str, Any] = {
+        "supervisor_stage": "budget",
+        "supervisor_detail": failure_code,
+        "provider_activity": "not_started",
+        "worker_exit_code": 1,
+        "worker_pid": None,
+        "worker_phase": "budget",
+        "worker_failure_code": failure_code,
+        "worker_exceptions": None,
+        "worker_stderr_type": None,
+        "load_failure": None,
+    }
+    recorded = trace.emit(
+        "supervisor_finished",
+        result_status=None,
+        outcome="worker_failure",
+        usage=usage,
+        worker_exit_code=1,
+        provider_activity="not_started",
+        diagnostics=diagnostics,
+    )
+    if not (recorded and history_written):
+        diagnostics = {**diagnostics, "lifecycle_log_unavailable": True}
+    record_local_failure("retrieval_worker", diagnostics, identity=diagnostic_identity)
+    return RetrievalOutcome(None, usage, "worker_failure", 1, diagnostics)
+
+
+def _clamped_inprocess_payload(payload: Any, budget: BatchBudget) -> Any:
+    """Return a shallow copy with timeout_seconds clamped to remaining budget."""
+    if not isinstance(payload, dict):
+        return payload
+    timeout = payload.get("timeout_seconds")
+    if type(timeout) is not int or timeout < 1:
+        return payload
+    clamped = max(1, min(timeout, math.ceil(max(0.0, budget.remaining_seconds()))))
+    if clamped == timeout:
+        return payload
+    updated = dict(payload)
+    updated["timeout_seconds"] = clamped
+    return updated
+
+
 def _run_inprocess(
     operation: str,
     payload: dict[str, Any],
@@ -122,12 +188,47 @@ def _run_inprocess(
     Provider and HTTP modules are imported lazily here so importing
     ``retrieval_runtime`` keeps its zero-provider-dependency isolation.
     """
-    if requests_left is not None or response_bytes_left is not None:
-        budget: BatchBudget | UsageCounter = BatchBudget(
-            requests_left, float(remaining_seconds), response_bytes_left, 0
+    if not _valid_remaining_seconds(remaining_seconds):
+        return _budget_refusal(
+            failure_code="invalid_budget_seconds",
+            trace=trace,
+            history_written=history_written,
+            diagnostic_identity=diagnostic_identity,
         )
-    else:
-        budget = UsageCounter()
+    if float(remaining_seconds) <= 0:
+        outcome = RetrievalOutcome(
+            result=None,
+            usage={"requests_used": 0, "response_bytes_used": 0, "exhausted": None},
+            reason="deadline",
+            exit_code=None,
+            diagnostics={
+                "supervisor_stage": "deadline",
+                "supervisor_detail": "budget_already_spent",
+                "worker_exit_code": None,
+                "worker_pid": None,
+                "worker_phase": None,
+                "worker_exceptions": None,
+                "worker_stderr_type": None,
+                "load_failure": None,
+            },
+        )
+        trace.emit(
+            "supervisor_finished",
+            result_status="deadline_exceeded",
+            provider_activity="not_started",
+            usage=outcome.usage,
+        )
+        return outcome
+    if not _valid_optional_quota(requests_left) or not _valid_optional_quota(response_bytes_left):
+        return _budget_refusal(
+            failure_code="invalid_budget_quota",
+            trace=trace,
+            history_written=history_written,
+            diagnostic_identity=diagnostic_identity,
+        )
+
+    budget = BatchBudget(requests_left, float(remaining_seconds), response_bytes_left, 0)
+    effective_payload = _clamped_inprocess_payload(payload, budget)
 
     phase = "bootstrap"
     usage: dict[str, Any] | None = None
@@ -155,7 +256,7 @@ def _run_inprocess(
         with capture_provider_failure() as provider_trace:
             if operation == "fetch":
                 raw_result = provider_api.fetch_transcript(
-                    payload,
+                    effective_payload,
                     session_factory=open_session,
                     fmp_api_key=resolved_key,
                     include_source_payload=include_source_payload,
@@ -163,22 +264,22 @@ def _run_inprocess(
                 )
             elif operation == "discover":
                 raw_result = provider_api.discover_transcripts(
-                    payload,
+                    effective_payload,
                     session_factory=open_session,
                     provider_settings=provider_settings,
                 )
             elif operation == "fetch-candidate":
                 raw_result = provider_api.fetch_transcript_candidate(
-                    payload,
+                    effective_payload,
                     session_factory=open_session,
                     include_source_payload=include_source_payload,
                     provider_settings=provider_settings,
                 )
             elif operation == "list":
-                if not isinstance(payload, dict):
+                if not isinstance(effective_payload, dict):
                     raise ValueError("list payload must be an object")
                 raw_result = provider_api.list_transcript_candidates(
-                    **payload,
+                    **effective_payload,
                     session_factory=open_session,
                     provider_settings=provider_settings,
                 )
@@ -386,10 +487,17 @@ def run_retrieval(
     must enforce mid-flight independently; each ``None`` omits only that quota.
     A response-only operation must not silently become unlimited.
     """
-    deadline = time.monotonic() + max(0.0, remaining_seconds)
     diagnostic_identity = diagnostic_identity or run_identity()
     trace = RetrievalTrace.create(operation, payload, diagnostic_identity)
     history_written = trace.emit("started", request=public_request(payload), usage=None)
+    if not _valid_remaining_seconds(remaining_seconds):
+        return _budget_refusal(
+            failure_code="invalid_budget_seconds",
+            trace=trace,
+            history_written=history_written,
+            diagnostic_identity=diagnostic_identity,
+        )
+    deadline = time.monotonic() + max(0.0, float(remaining_seconds))
     if remaining_seconds <= 0:
         outcome = RetrievalOutcome(
             result=None,
@@ -599,12 +707,8 @@ def run_retrieval(
     )
     if reason is not None:
         diagnostics = child_diagnostics("result_load")
-        diagnostics["load_failure"] = (
-            "result_after_deadline"
-            if reason == "deadline" and usage is not None
-            else _result_load_cause(
-                result_path, max_bytes=result_transfer_limit(payload, response_bytes_left)
-            )
+        diagnostics["load_failure"] = _result_load_cause(
+            result_path, max_bytes=result_transfer_limit(payload, response_bytes_left)
         )
         return finish(result, usage, reason, diagnostics)
     diagnostics = (
@@ -681,10 +785,11 @@ def _load_result_file(
     deadline: float,
     max_bytes: int,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None]:
-    """Bounded read + protocol validation + post-read deadline check.
+    """Bounded read + protocol validation for an already-written worker result.
 
     The protocol module owns envelope identity/shape/usage rules; this function
-    only applies the file-size bound and the wall-clock deadline.
+    enforces the file-size bound and accepts a valid, complete result even if
+    the monotonic clock ticked past ``deadline`` during read.
     """
     try:
         size = path.stat().st_size

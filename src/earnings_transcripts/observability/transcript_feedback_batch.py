@@ -5,16 +5,64 @@ from __future__ import annotations
 from .runtime_scope import step_id as _step_id, safe_public_word
 from .transcript_feedback_checks import evaluate_batch_item, evaluate_published_checks
 from .transcript_feedback_contract import (
+    BATCH_ITEM_FAILURE_STATUSES,
     BATCH_STEP_ID,
     CHECK_BATCH_ITEM,
     CHECK_BATCH_OUTCOME,
+    CHECK_USAGE_ACCOUNTING,
     is_text,
 )
 from .transcript_feedback_detail import build_details, now
 from .transcript_feedback_publish import begin_step, emit_invocation_refusal
 from .transcript_feedback_store import FeedbackRecorder
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Callable
+
+
+_ITEM_FAILURE_RESULT_STATUSES = frozenset(
+    {
+        "provider_error",
+        "deadline_exceeded",
+        "rate_limited",
+        "content_too_large",
+        "provenance_rejected",
+        "not_authorized",
+        "unavailable",
+    }
+)
+
+
+def _item_triggers_error_recording(
+    *,
+    request: Any,
+    result: Any,
+    usage: Any,
+    worker: Any,
+    item: Mapping[str, Any],
+) -> bool:
+    if worker is not None:
+        return True
+    status = item.get("status")
+    if isinstance(status, str) and status in BATCH_ITEM_FAILURE_STATUSES:
+        return True
+    if evaluate_batch_item(status)["disposition"] != "expected":
+        return True
+    if item.get("dispatched") and isinstance(result, Mapping) and result.get("status"):
+        if result.get("status") in _ITEM_FAILURE_RESULT_STATUSES:
+            return True
+        native_receipt = _usage_receipt(request, usage)
+        if any(
+            check["disposition"] == "deviation"
+            or (
+                check.get("check_id") == CHECK_USAGE_ACCOUNTING
+                and check["disposition"] == "unknown"
+            )
+            for check in evaluate_published_checks(
+                request, result, native_receipt, None, receipt_required=False
+            )
+        ):
+            return True
+    return False
 
 
 class BatchJournal:
@@ -31,12 +79,40 @@ class BatchJournal:
     and the batch keeps its own stdout, exit code, manifest and originals.
     """
 
-    def __init__(self, recorder: FeedbackRecorder | None) -> None:
+    def __init__(
+        self,
+        recorder: FeedbackRecorder | None,
+        *,
+        on_error_recorder: Callable[[], FeedbackRecorder | None] | None = None,
+    ) -> None:
         self.recorder = recorder
+        self._on_error_recorder = on_error_recorder
+        self._error_activation_attempted = False
+        self._buffered: list[tuple[str, dict[str, Any]]] = []
         self._items: list[dict[str, Any]] = []
         self._planned: list[dict[str, Any]] = []
         self._run: dict[str, Any] = {}
         self._started: dict[str, str] = {}
+
+    def _activate_on_error(self) -> FeedbackRecorder | None:
+        if self.recorder is not None:
+            return self.recorder
+        if self._error_activation_attempted or self._on_error_recorder is None:
+            return None
+        self._error_activation_attempted = True
+        activated = self._on_error_recorder()
+        if activated is None:
+            self._buffered.clear()
+            return None
+        self.recorder = activated
+        buffered = list(self._buffered)
+        self._buffered.clear()
+        for kind, args in buffered:
+            if kind == "begin":
+                self._write_begin(**args)
+            elif kind == "complete":
+                self._write_complete(**args)
+        return self.recorder
 
     # ── a gate that refused ──────────────────────────────────────────
     def refusal(
@@ -53,8 +129,9 @@ class BatchJournal:
         The refusal is a fact of the run: it keeps the gate's own code and
         never changes the business return.
         """
+        recorder = self.recorder or self._activate_on_error()
         emit_invocation_refusal(
-            self.recorder,
+            recorder,
             entry=entry,
             stage=stage,
             refusal_code=refusal_code,
@@ -70,13 +147,7 @@ class BatchJournal:
         )
 
     # ── one item ─────────────────────────────────────────────────────
-    def begin(
-        self,
-        *,
-        operation: str,
-        request: Any,
-    ) -> None:
-        """Write the started row of one item, before it may reach a provider."""
+    def _write_begin(self, *, operation: str, request: Any) -> None:
         if self.recorder is None:
             return
         try:
@@ -93,11 +164,27 @@ class BatchJournal:
                 started_at = details.get("started_at")
                 request_id = request.get("request_id") if isinstance(request, Mapping) else None
                 if is_text(request_id) and is_text(started_at):
-                    self._started[request_id] = started_at
+                    self._started.setdefault(request_id, started_at)
         except Exception as exc:  # pragma: no cover - defensive, never a crash
             self.recorder.note_failure(f"batch_feedback_failed:{type(exc).__name__}")
 
-    def complete(
+    def begin(
+        self,
+        *,
+        operation: str,
+        request: Any,
+    ) -> None:
+        """Write the started row of one item, before it may reach a provider."""
+        if self.recorder is None:
+            if self._on_error_recorder is not None and not self._error_activation_attempted:
+                request_id = request.get("request_id") if isinstance(request, Mapping) else None
+                if is_text(request_id):
+                    self._started.setdefault(request_id, now())
+                self._buffered.append(("begin", {"operation": operation, "request": request}))
+            return
+        self._write_begin(operation=operation, request=request)
+
+    def _write_complete(
         self,
         *,
         operation: str,
@@ -108,15 +195,6 @@ class BatchJournal:
         item: dict[str, Any],
         branch: str = "batch-item",
     ) -> None:
-        """Write one item's terminal rows: its own outcome and its details.
-
-        Every terminal row of the item shares one detail record, so a later
-        process reads the item's stage, result, reason chain, dispatch fact
-        and metering state from a single reference. A dispatched item also
-        carries the four published provider checks of the same attempt; an
-        item that never reached the provider carries none, because there is
-        no provider result to judge.
-        """
         if self.recorder is None:
             return
         try:
@@ -175,6 +253,57 @@ class BatchJournal:
         except Exception as exc:  # pragma: no cover - defensive, never a crash
             self.recorder.note_failure(f"batch_feedback_failed:{type(exc).__name__}")
 
+    def complete(
+        self,
+        *,
+        operation: str,
+        request: Any,
+        result: Any,
+        usage: Any,
+        worker: Any,
+        item: dict[str, Any],
+        branch: str = "batch-item",
+    ) -> None:
+        """Write one item's terminal rows: its own outcome and its details.
+
+        Every terminal row of the item shares one detail record, so a later
+        process reads the item's stage, result, reason chain, dispatch fact
+        and metering state from a single reference. A dispatched item also
+        carries the four published provider checks of the same attempt; an
+        item that never reached the provider carries none, because there is
+        no provider result to judge.
+        """
+        if self.recorder is None:
+            if self._on_error_recorder is not None and not self._error_activation_attempted:
+                self._buffered.append(
+                    (
+                        "complete",
+                        {
+                            "operation": operation,
+                            "request": request,
+                            "result": result,
+                            "usage": usage,
+                            "worker": worker,
+                            "item": dict(item),
+                            "branch": branch,
+                        },
+                    )
+                )
+                if _item_triggers_error_recording(
+                    request=request, result=result, usage=usage, worker=worker, item=item
+                ):
+                    self._activate_on_error()
+            return
+        self._write_complete(
+            operation=operation,
+            request=request,
+            result=result,
+            usage=usage,
+            worker=worker,
+            item=item,
+            branch=branch,
+        )
+
     # ── the whole batch ──────────────────────────────────────────────
     def note_run(
         self,
@@ -210,6 +339,14 @@ class BatchJournal:
 
     def summary(self, exit_code: int) -> None:
         """Write the whole batch's own outcome: its real exit code and ledger."""
+        if self.recorder is None:
+            if (
+                exit_code != 0
+                or "publication_failure" in self._run
+                or "execution_failure" in self._run
+                or self._run.get("exhausted") is not None
+            ):
+                self._activate_on_error()
         if self.recorder is None:
             return
         try:

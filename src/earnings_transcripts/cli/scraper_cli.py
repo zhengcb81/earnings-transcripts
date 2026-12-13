@@ -210,8 +210,22 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
     # 普通启动在参数解析与副作用之前建立本次身份：被拒绝的调用同样可观察，
     # 导出失败绝不改变业务原返回。
     recorder = transcript_feedback.recorder_from_env(identity=runtime.identity)
+
+    def ensure_error_recorder() -> transcript_feedback.FeedbackRecorder | None:
+        nonlocal recorder
+        if recorder is None:
+            recorder = transcript_feedback.recorder_from_env(
+                identity=runtime.identity, on_error=True
+            )
+            if recorder is not None:
+                runtime.identity = (recorder.run_id, recorder.attempt_id)
+                transcript_feedback.set_active_recorder(recorder)
+        return recorder
+
     # 逐项观测与普通拒绝共用同一个 recorder：一个位置只有一个写者。
-    journal = transcript_feedback.BatchJournal(recorder)
+    journal = transcript_feedback.BatchJournal(
+        recorder, on_error_recorder=ensure_error_recorder
+    )
     parser = build_argument_parser()
     try:
         try:
@@ -220,7 +234,7 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
             return transcript_feedback.refuse_invocation(
                 parser,
                 refusal,
-                recorder,
+                ensure_error_recorder(),
                 entry="scraper",
                 stage="argument-parsing",
                 refusal_code="invalid_cli_arguments",
@@ -231,7 +245,7 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
         error = _validate_args(args)
         if error:
             transcript_feedback.emit_invocation_refusal(
-                recorder,
+                ensure_error_recorder(),
                 entry="scraper",
                 stage="argument-validation",
                 refusal_code="invalid_argument_value",
@@ -244,7 +258,7 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
             periods = parse_periods(args.periods) if args.periods else None
         except ValueError as exc:
             transcript_feedback.emit_invocation_refusal(
-                recorder,
+                ensure_error_recorder(),
                 entry="scraper",
                 stage="argument-validation",
                 refusal_code="invalid_argument_value",
@@ -262,7 +276,7 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
             cfg = app.read_config()
         except FileNotFoundError as exc:
             transcript_feedback.emit_invocation_refusal(
-                recorder,
+                ensure_error_recorder(),
                 entry="scraper",
                 stage="config-load",
                 refusal_code="config_unavailable",
@@ -286,7 +300,7 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
         companies = app.select_companies(cfg, filter_ticker=args.ticker)
         if not companies:
             transcript_feedback.emit_invocation_refusal(
-                recorder,
+                ensure_error_recorder(),
                 entry="scraper",
                 stage="company-selection",
                 refusal_code="empty_company_selection",
@@ -317,8 +331,9 @@ def run_scraper(argv: list[str] | None, app: BatchApplication, *, runtime: Entry
             translate_enabled, journal, runtime=runtime,
         )
     finally:
-        transcript_feedback.finalize_delivery(recorder)
-        transcript_feedback.warn_incomplete_feedback(recorder)
+        active = journal.recorder or recorder
+        transcript_feedback.finalize_delivery(active)
+        transcript_feedback.warn_incomplete_feedback(active)
 
 
 def main(argv: list[str] | None = None) -> int:

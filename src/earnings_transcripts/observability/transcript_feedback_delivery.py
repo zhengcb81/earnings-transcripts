@@ -20,7 +20,12 @@ from .runtime_scope import (
     state_root,
     storage_path,
 )
-from .transcript_feedback_contract import OBSERVATION_SCHEMA, is_text, observation_id
+from .transcript_feedback_contract import (
+    BATCH_ITEM_FAILURE_STATUSES,
+    OBSERVATION_SCHEMA,
+    is_text,
+    observation_id,
+)
 from .transcript_feedback_io import (
     encode_records,
     identity_lock_path,
@@ -197,14 +202,12 @@ class DeliveryRecorder(FeedbackRecorder):
                     rows.setdefault(self._occurrence(row), row)
             if not rows:
                 return True
-            if only_on_deviation and not any(
-                row.get("disposition") == "deviation" for row in rows.values()
-            ):
-                return True
             details = {
                 row["details_id"]: row for row in read_jsonl_records(self.details_path)
                 if is_text(row.get("details_id"))
             }
+            if only_on_deviation and not _has_publishable_signal(rows, details):
+                return True
             base = self._base_members(rows)
             original = [row for identifier, row in rows.items() if identifier in base]
             delivered = self._publish_group(self.delivery_hex, original, details) if original else True
@@ -235,6 +238,69 @@ def finalize_delivery(recorder: FeedbackRecorder | None) -> None:
         publish()
     except Exception as exc:  # pragma: no cover - defensive, never a crash
         recorder.note_failure(f"feedback_delivery_failed:{type(exc).__name__}")
+
+
+_FAILURE_RESULT_STATUSES = frozenset(
+    {
+        "provider_error",
+        "deadline_exceeded",
+        "rate_limited",
+        "content_too_large",
+        "provenance_rejected",
+        "not_authorized",
+        "unavailable",
+        "invalid_request",
+    }
+)
+_AUDIT_FAILURE_OUTCOMES = frozenset(
+    {
+        "corrupt",
+        "unreadable",
+        "missing_header",
+        "empty_body",
+        "hash_mismatch",
+        "unexpected_error",
+    }
+)
+
+
+def _detail_has_failure_signal(detail: Mapping[str, Any] | None) -> bool:
+    if not isinstance(detail, Mapping):
+        return False
+    if detail.get("worker") is not None:
+        return True
+    if detail.get("phase") == "failed":
+        return True
+    result = detail.get("result")
+    if isinstance(result, Mapping) and result.get("status") in _FAILURE_RESULT_STATUSES:
+        return True
+    batch_item = detail.get("batch_item")
+    if isinstance(batch_item, Mapping) and batch_item.get("status") in BATCH_ITEM_FAILURE_STATUSES:
+        return True
+    batch = detail.get("batch")
+    if isinstance(batch, Mapping):
+        exit_code = batch.get("exit_code")
+        if isinstance(exit_code, int) and exit_code != 0:
+            return True
+        if batch.get("publication_failure") is not None or batch.get("execution_failure") is not None:
+            return True
+    outcome = detail.get("outcome")
+    if isinstance(outcome, str) and outcome in _AUDIT_FAILURE_OUTCOMES:
+        return True
+    return False
+
+
+def _has_publishable_signal(
+    rows: Mapping[str, Mapping[str, Any]],
+    details: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    for row in rows.values():
+        if row.get("disposition") in {"deviation", "unknown"}:
+            return True
+        ref = row.get("details_ref")
+        if is_text(ref) and _detail_has_failure_signal(details.get(ref)):
+            return True
+    return False
 
 
 _TRUTHY_FLAGS = frozenset({"1", "true", "yes", "on"})
